@@ -357,13 +357,14 @@ def find_release_by_tag():
 def preflight():
     step(0, "预检（版本 %s%s）" % (VERSION, "，dry-run" if DRY else ""))
 
-    lock = read_text("package-lock.json")
-    lock_count = len(re.findall(r'"version": "%s"' % re.escape(VERSION), lock))
+    lock = read_json("package-lock.json")
+    lock_root = lock.get("version")
+    lock_package = (lock.get("packages") or {}).get("") or {}
     versions = read_json("versions.json")
     checks = [
         ("manifest.json", MANIFEST["version"] == VERSION),
         ("package.json", read_json("package.json")["version"] == VERSION),
-        ("package-lock.json（根 + packages.\"\" 两处）", lock_count == 2),
+        ("package-lock.json（根 + packages.\"\" 两处）", lock_root == VERSION and lock_package.get("version") == VERSION),
         ('versions.json 含 "%s"' % VERSION, VERSION in versions),
     ]
     for name, passed in checks:

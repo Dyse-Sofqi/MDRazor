@@ -43,6 +43,7 @@ import {
 	TFile,
 	TFolder,
 } from 'obsidian';
+import { Transaction } from '@codemirror/state';
 import { type EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 
 /** 变更停止后延迟记录的时间（ms） */
@@ -366,8 +367,17 @@ function resolvePath(app: App, view: EditorView): string | null {
 	return null;
 }
 
+/** 本次更新是否包含用户输入 / 删除 / 撤销 / 重做等交互事务 */
+function hasUserEvent(update: ViewUpdate): boolean {
+	return update.transactions.some((tr) => tr.annotation(Transaction.userEvent) !== undefined);
+}
+
 /** 判断本次 docChanged 是否为整档内容加载（区别于普通编辑） */
-function isFullDocReplace(update: ViewUpdate): boolean {
+export function isFullDocReplace(update: ViewUpdate): boolean {
+	// 用户输入 / 删除 / 撤销 / 重做等事务始终是编辑，不是文档加载。
+	// 尤其是空文档的首个输入：旧文档长度为 0 时，任何插入都会覆盖整档，
+	// 若直接据此恢复缓存位置，会把刚输入的光标拉回缓存处（issue #29）。
+	if (hasUserEvent(update)) return false;
 	const oldLen = update.startState.doc.length;
 	if (oldLen === 0) return true; // 空文档首次加载
 	let from = oldLen;
@@ -391,6 +401,8 @@ function createPositionPlugin(app: App, enabled: () => boolean) {
 			private lastRestoredPath: string | null = null;
 			/** 已排入微任务、等待派发的恢复目标路径（同一路径不重复排程） */
 			private pendingRestore: string | null = null;
+			/** 首次恢复前用户已交互：不能再被首帧恢复覆盖用户放置的光标 */
+			private userInteracted = false;
 			/** 实例已销毁：延迟派发不得再触碰视图 */
 			private destroyed = false;
 			private win: Window;
@@ -404,10 +416,13 @@ function createPositionPlugin(app: App, enabled: () => boolean) {
 				// 此时 update() 的整档加载检测不触发。构造后等 DOM 挂载完成
 				// （此前后缀 view-content 才可解析路径）补一次恢复。
 				// 叶子复用切换文件（不重建实例）仍由 update() 兜底。
-				this.win.requestAnimationFrame(() => this.onDocumentLoaded());
+				this.win.requestAnimationFrame(() => {
+					if (!this.userInteracted) this.onDocumentLoaded();
+				});
 			}
 
 			update(update: ViewUpdate) {
+				if (hasUserEvent(update)) this.userInteracted = true;
 				// 只判定、不派发：update() 在 CM6 更新周期内，
 				// 恢复所需的事务由 scheduleRestore 推迟到本轮更新之后（见其注释）。
 				if (update.docChanged) {
@@ -470,10 +485,10 @@ function createPositionPlugin(app: App, enabled: () => boolean) {
 				if (!path) return;
 				// 无 update（构造后首帧）视为整档加载，直接尝试恢复
 				const fullReplace = update ? isFullDocReplace(update) : true;
-				// 路径已处理过且非整档加载（如普通编辑）→ 跳过
-				if (path === this.lastRestoredPath && !fullReplace) {
-					return;
-				}
+				// 普通编辑（包括空文档首个输入）绝不恢复位置；只处理真实加载。
+				if (!fullReplace) return;
+				// 首帧前已由加载事务恢复过同一路径 → 不重复恢复。
+				if (update === undefined && path === this.lastRestoredPath) return;
 				this.lastRestoredPath = path;
 				this.scheduleRestore(path);
 			}

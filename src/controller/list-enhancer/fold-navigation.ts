@@ -9,10 +9,11 @@
  * 当目标行是折叠锚点行（折叠从该行行末开始）或位于折叠隐藏内容内时，
  * 主动展开该折叠块并把光标放到目标行（保持目标列），替代 CM6 的整块跳过。
  *
- * 上键同级回跳规则（任意层级）：按 ↑ 时若光标所在行是列表项，且上一行
- * 所属列表项的层级比当前更低（更深——如上一行或其续行位于前一同级项子树
- * 末尾的更深层），则光标直接跳转到上一个与当前层级相同的列表项所在行
- * （目标行被折叠挡住时同样展开进入），而非落入上一行所属的更深子树。
+ * 上键同级回跳规则（任意层级）：按 ↑ 时若光标所在行是列表项、目标行被
+ * 列表/标题折叠挡住，且上一行所属列表项的层级比当前更低（更深——如上一行
+ * 或其续行位于前一同级项子树末尾的更深层），则光标直接跳转到上一个与当前
+ * 层级相同的列表项所在行（目标行被折叠挡住时同样展开进入），而非落入上一行
+ * 所属的更深子树。未折叠时由 handleArrow 主动逐行移动。
  *
  * 仅处理列表项 / 标题折叠，普通代码块折叠保持 CM6 原生跳过行为。
  */
@@ -63,11 +64,12 @@ function getListItemLevel(text: string, tabSize: number): number | null {
 }
 
 /**
- * 上键同级回跳规则（适用于任意层级）：光标所在行是列表项，且其上一行
- * "所属列表项"的层级比当前更低（更深）时——典型场景是光标位于某个列表项、
- * 而上一行（或其所属的续行）位于前一个同级项子树末尾的更深层——将光标
- * 直接移动到上一个与当前层级相同的列表项所在行，而非落入上一行所属的
- * 更深子树。
+ * 上键同级回跳规则（适用于任意层级）：光标所在行是列表项、目标行被
+ * 列表/标题折叠挡住，且其上一行"所属列表项"的层级比当前更低（更深）时——
+ * 典型场景是光标位于某个列表项、而上一行（或其所属的续行）位于前一个
+ * 同级项子树末尾的深层项——将光标直接移动到上一个与当前层级相同的列表项
+ * 所在行，而非落入上一行所属的更深子树。未折叠时返回 false，由 handleArrow
+ * 继续执行可见列表项的逐行移动。
  *
  * 层级以行首缩进列数衡量，任意深度均生效（二级遇三/四级及以上 → 跳上一
  * 个二级；三级遇四级及以上 → 跳上一个三级……）。向后扫描跳过续行，仅在
@@ -81,9 +83,15 @@ function trySameLevelUpJump(
 	sel: SelectionRange,
 	currentLine: Line,
 	targetNum: number,
+	ranges: FoldRange[],
 ): boolean {
 	const currentLevel = getListItemLevel(currentLine.text, state.tabSize);
 	if (currentLevel === null) return false;
+
+	// 仅当目标行确实被列表/标题折叠挡住时才同级回跳；未折叠的可见子项
+	// 必须交还原生逐行移动，不能仅因上一行缩进更深就整块跳过（issue #29）。
+	const targetLine = state.doc.line(targetNum);
+	if (!findBlockingFold(state, ranges, targetLine.from, targetLine.to)) return false;
 
 	// 上一行所属列表项的层级（续行归属其上级列表项）
 	const ownerLine = findOwnerItemLine(state, targetNum);
@@ -114,12 +122,7 @@ function trySameLevelUpJump(
 	const targetPos = Math.min(jumpLine.to, jumpLine.from + col);
 
 	// 目标行被折叠挡住 → 展开后进入
-	const blocking = findBlockingFold(
-		state,
-		getFoldedRanges(state),
-		jumpLine.from,
-		jumpLine.to,
-	);
+	const blocking = findBlockingFold(state, ranges, jumpLine.from, jumpLine.to);
 	view.dispatch({
 		effects: blocking ? [unfoldEffect.of(blocking)] : [],
 		selection: EditorSelection.cursor(targetPos, 0, 0, col),
@@ -191,7 +194,9 @@ function findBlockingFold(
 /**
  * 处理一次 ↓(dir=1) / ↑(dir=-1)。
  * 目标行被列表/标题折叠挡住时：展开折叠 + 光标落到目标行（保持目标列）。
- * 否则返回 false，交还原生行为。
+ * 列表项之间移动且目标行未折叠时：主动逐行移动，避免 Obsidian 原生列表
+ * 导航从父项直接跳回上一个同级父项、跳过可见子项（issue #29）。
+ * 其他情况返回 false，交还原生行为。
  */
 function handleArrow(view: EditorView, dir: 1 | -1): boolean {
 	if (!listEnhancerConfig.arrowKeyEnterFolded) return false;
@@ -204,23 +209,33 @@ function handleArrow(view: EditorView, dir: 1 | -1): boolean {
 	const targetNum = line.number + dir;
 	if (targetNum < 1 || targetNum > state.doc.lines) return false;
 
-	// 上键同级回跳：上一行所属列表项层级比当前低 → 跳到上一个同级列表项
-	if (dir === -1 && trySameLevelUpJump(view, state, sel, line, targetNum)) {
+	const ranges = getFoldedRanges(state);
+
+	// 上键同级回跳：目标行被折叠挡住，且上一行所属列表项层级比当前低
+	// → 跳到上一个同级列表项；未折叠时不走回跳分支。
+	if (dir === -1 && trySameLevelUpJump(view, state, sel, line, targetNum, ranges)) {
 		return true;
 	}
 
 	const targetLine = state.doc.line(targetNum);
-	const blocking = findBlockingFold(
-		state,
-		getFoldedRanges(state),
-		targetLine.from,
-		targetLine.to,
-	);
-	if (!blocking) return false;
+	const blocking = findBlockingFold(state, ranges, targetLine.from, targetLine.to);
 
 	// 目标列：沿用 goalColumn（CM6 记忆的目标列），无则取当前行内字符偏移
 	const col = sel.goalColumn ?? (sel.head - line.from);
 	const targetPos = Math.min(targetLine.to, targetLine.from + col);
+
+	if (!blocking) {
+		// Obsidian 原生会在父项按 ↑ 时跳回上一个同级父项，即使子项完全可见。
+		// 开启本选项时显式逐行移动，保证进入上一条可见子项。
+		const currentIsListItem = getListItemLevel(line.text, state.tabSize) !== null;
+		const targetIsListItem = getListItemLevel(targetLine.text, state.tabSize) !== null;
+		if (!currentIsListItem || !targetIsListItem) return false;
+		view.dispatch({
+			selection: EditorSelection.cursor(targetPos, dir === 1 ? 1 : 0, 0, col),
+			scrollIntoView: true,
+		});
+		return true;
+	}
 
 	view.dispatch({
 		effects: unfoldEffect.of(blocking),

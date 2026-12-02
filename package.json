@@ -1,6 +1,6 @@
 {
 	"name": "obsidian-mdrazor",
-	"version": "2.8.0",
+	"version": "2.8.1",
 	"description": "MDRazor - An Obsidian plugin for enhanced markdown editing",
 	"main": "main.js",
 	"type": "module",
@@ -12,6 +12,8 @@
 		"verify:indent": "node scripts/verify-first-line-indent.mjs",
 		"verify:indent-toggle": "node scripts/verify-first-line-indent-toggle.mjs",
 		"verify:list": "node scripts/verify-list-integration.mjs",
+		"verify:position-persistence": "node scripts/verify-position-persistence.mjs",
+		"verify:fold-navigation": "node scripts/verify-fold-navigation.mjs",
 		"verify:callout": "node scripts/verify-callout-parse.mjs",
 		"verify:callout-fold": "node scripts/verify-callout-title-fold.mjs",
 		"verify:caret": "node scripts/verify-caret-reveal.mjs",

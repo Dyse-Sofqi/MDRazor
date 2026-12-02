@@ -175,13 +175,12 @@ async function preflight() {
 	step(0, `预检（版本 ${version}${DRY ? '，dry-run' : ''}）`);
 
 	// 版本四处一致
-	const lock = readFileSync(join(ROOT, 'package-lock.json'), 'utf8');
-	const lockCount = (lock.match(new RegExp(`"version": "${version.replace(/\./g, '\\.')}"`, 'g')) ?? []).length;
+	const lock = readJson('package-lock.json');
 	const versions = readJson('versions.json');
 	const checks = [
 		['manifest.json', manifest.version === version],
 		['package.json', readJson('package.json').version === version],
-		['package-lock.json（根 + packages."" 两处）', lockCount === 2],
+		['package-lock.json（根 + packages."" 两处）', lock?.version === version && lock?.packages?.['']?.version === version],
 		[`versions.json 含 "${version}"`, version in versions],
 	];
 	for (const [name, pass] of checks) {
