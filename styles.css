@@ -250,12 +250,11 @@ body.mdrazor-hide-tab-bar .workspace-split.mod-root .workspace-tab-header-contai
 		var(--mdr-vt-list-pad-end, var(--size-4-3));
 }
 
-/* 标签行的左内边距以「文件列表行」的实际计算值为基准（见 vertical-tabs-view.ts 的
-   syncNavMetrics），再扣掉 pill 的内收量，保证文字位置与文件列表基本对齐。 */
+/* 标签行的文字贴左：不再照抄文件列表行的 24px 内边距（那些空间本来是留给文件
+   图标 / 层级缩进的，标签没有图标，照抄后文字离卡片左边太远）。行距指标仍由
+   syncNavMetrics 写入 CSS 变量，供拖拽副本等处沿用；这里只收紧可见的左缩进。 */
 .mdr-vt-tab > .nav-file-title {
-	/* 行内缩进：整个 pill 向内收 5px，圆角与左右缝隙才看得见；行内边距同步减掉
-	   这 5px，让文字位置与「左对齐文件列表」时几乎不变（只右移 4px） */
-	padding-inline-start: calc(var(--mdr-vt-row-pad-start, var(--size-4-6)) - 5px);
+	padding-inline-start: 8px;
 	margin-inline-start: 0;
 }
 
@@ -275,8 +274,9 @@ body.mdrazor-hide-tab-bar .workspace-split.mod-root .workspace-tab-header-contai
 }
 
 .mdr-vt-tab {
-	/* 上下 2px 形成行间缝隙，左右 6px 让 pill 悬空于侧栏边缘 */
-	margin: 2px 6px;
+	/* 上下 2px 形成行间缝隙；右侧留 6px 让 pill 悬空，左侧只留 3px ——
+	   原先左右都是 6px，加上行内边距后文字离卡片左边太远 */
+	margin: 2px 6px 2px 3px;
 	/* 拖拽时不要顺手选中文字 */
 	user-select: none;
 }
@@ -483,9 +483,10 @@ body.mdrazor-hide-tab-bar .workspace-split.mod-root .workspace-tab-header-contai
 
 /* 组内竖线：与胶囊同色，串起组内的标签页 */
 .mdr-vt-group-body {
-	/* 行本身已有 6px 外边距，这里只留色条与少量内缩，避免组内标签过度内切 */
-	margin-inline-start: 12px;
-	padding-inline-start: 2px;
+	/* 色条贴着组名胶囊的左缘，组内的行只比组外多出一根 3px 色条 ——
+	   原先 12px 外边距 + 2px 内边距让组内文字比组外又多缩进 14px */
+	margin-inline-start: 6px;
+	padding-inline-start: 0;
 	border-inline-start: 3px solid var(--mdr-vt-group-color);
 	border-start-start-radius: 2px;
 }

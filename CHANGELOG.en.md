@@ -1,5 +1,11 @@
 ### Changelog
 
+**2.8.4** (2026-12-06) — Tightens the left indentation of vertical tabs
+
+**Visual fix**
+
+- **Text sits closer to the left** — Tab rows inherited the file explorer row's 24px left padding (reserved for file icons / hierarchy indentation), and stacked it with 6px row margins on both sides plus the group colour bar's 12px + 2px indent, leaving the text far from the card edge — especially inside groups. The row padding is now a fixed 8px, the row's left margin only 3px, and grouped rows gain nothing but the 3px bar: the left-start gap between grouped and ungrouped text drops from 17px to 9px, and the bar-to-text gap from about 30px to 14px.
+
 **2.8.3** (2026-12-06) — Drops the global override of the main-area split divider; the visual fix now belongs to the Ethereal theme 1.6.4
 
 **Changed**
