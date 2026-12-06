@@ -97,6 +97,10 @@ npm run build
 - Bump `version` in `manifest.json` (SemVer) and update `versions.json` to map plugin version → minimum app version.
 - Create a GitHub release whose tag exactly matches `manifest.json`'s `version`. Do not use a leading `v`.
 - Attach `manifest.json`, `main.js`, and `styles.css` (if present) to the release as individual assets.
+- **版本步进固定 `0.0.1`（只准末位递进）**：每发一版只加末位（`2.8.4` → `2.8.5` → `2.8.6`…），
+  无论功能多少都不跳 minor / major —— 版本号是发版序号，不是「功能量」的形容方式。
+  发版脚本已内置该校验：目标版本必须等于「已发布最高版本的末位 +1」，否则预检直接失败；
+  确需跳版（如破坏性变更）时显式加 `--allow-version-jump`，并在提交信息里写明原因。
 - **发版一律走发版脚本**（GitHub REST API + 可选 Gitee 镜像），不要手工拼 API 调用。
   - 两个入口，逻辑逐条对齐（改一处请同步另一处）：
     - `npm run release -- <版本>` → `scripts/release-rest.mjs`（Node 版，通用环境用这个）；

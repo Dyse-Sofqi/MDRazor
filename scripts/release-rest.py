@@ -2,8 +2,8 @@
 # -*- coding: utf-8 -*-
 """MDRazor — 发版脚本（GitHub REST API 主链 + Gitee 镜像）
 
-用法：`python scripts/release-rest.py <版本号> [--push] [--dry-run] [--no-build] [--skip-gitee]`
-（例：`python scripts/release-rest.py 2.7.1 --push`）
+用法：`python scripts/release-rest.py <版本号> [--push] [--dry-run] [--no-build] [--skip-gitee] [--allow-version-jump]`
+（例：`python scripts/release-rest.py 2.8.5 --push`）
 
 **为什么有 Python 版**：本机（Windows 会话环境）**Node 无法 spawn 任何外部程序**
 （`execFileSync('git'|'bash'|'cmd')` 一律 `EBUSY`），而 `scripts/release-rest.mjs`
@@ -11,6 +11,9 @@
 逻辑与 `.mjs` 逐条对齐（含硬性规则与验收判据）；**改一处请同步另一处**。
 
 硬性规则（与 .mjs 一致，无法绕过）：
+  - **版本步进固定 0.0.1**：目标版本必须等于「已发布最高版本的末位 +1」
+    （2.8.4 → 2.8.5 → 2.8.6…），不随功能量跳 minor / major；
+    确需跳版时加 `--allow-version-jump` 显式放开，并在提交信息里写明原因；
   - **不推 git tag、不单独建 tag**：tag 由 release API 自动创建（无 `v` 前缀）；
   - **验收只用「草稿不可寻址」的两个端点**：`GET /releases/tags/<ver>` 与
     `GET /releases/latest`，两者都返回该版本且 draft=false 才算成功；
@@ -19,7 +22,7 @@
     422 already_exists 转「校验并补发布」分支，不另起炉灶。
 
 步骤：
-  0. 预检：版本四处一致 + CHANGELOG 有对应版本节 + 工作区干净 +
+  0. 预检：版本步进合规 + 版本四处一致 + CHANGELOG 有对应版本节 + 工作区干净 +
      远端 main == 本地 HEAD（可 --push 自动推）+ 三件套产物存在（默认先 build）
   1. GitHub：创建/校验 release → 草稿则补发布 → 上传缺失资产 → 双端点验收
   2. Gitee 镜像（GITEE_TOKEN 存在时；可 --skip-gitee）：推 main → 建 release
@@ -174,11 +177,51 @@ DRY = "--dry-run" in FLAGS
 NO_BUILD = "--no-build" in FLAGS
 DO_PUSH = "--push" in FLAGS
 SKIP_GITEE = "--skip-gitee" in FLAGS
+ALLOW_VERSION_JUMP = "--allow-version-jump" in FLAGS
 
 MANIFEST = read_json("manifest.json")
 VERSION = VERSION_ARG or MANIFEST["version"]
 if not re.match(r"^\d+\.\d+\.\d+$", VERSION):
     fail("版本号格式不正确：%s（应形如 2.7.1）" % VERSION)
+
+
+def _version_key(text):
+    return tuple(int(part) for part in text.split("."))
+
+
+def _bump_patch(text):
+    major, minor, patch = _version_key(text)
+    return "%d.%d.%d" % (major, minor, patch + 1)
+
+
+def check_version_step():
+    """发版步进规则：目标版本 = 已发布最高版本的末位 +1（每次只步进 0.0.1）。
+
+    版本号是发版序号，不是「功能量」的形容方式：功能再多也只加末位，
+    2.8.4 之后就是 2.8.5，不允许跳到 2.9.0。确需跳版（破坏性变更等）
+    加 --allow-version-jump 显式放开，并在提交信息里写明原因。
+    """
+    try:
+        released = read_json("versions.json")
+    except Exception:
+        return
+    others = [v for v in released if v != VERSION and re.match(r"^\d+\.\d+\.\d+$", v)]
+    if not others:
+        return
+    base = max(others, key=_version_key)
+    expected = _bump_patch(base)
+    if VERSION == expected or ALLOW_VERSION_JUMP:
+        if VERSION != expected:
+            log("   ⚠ 跳版已放行（--allow-version-jump）：%s → %s（规则要求 %s）" % (base, VERSION, expected))
+        return
+    fail(
+        "版本步进不符合规则：上一版是 %s，本版应为 %s（每次发版只步进 0.0.1）。\n"
+        "   版本号不随功能量跳 minor / major；确需跳版时加 --allow-version-jump 并在提交信息里写明原因。"
+        % (base, expected)
+    )
+
+
+check_version_step()
 
 
 def remote_slug(name):

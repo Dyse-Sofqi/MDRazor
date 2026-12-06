@@ -1,6 +1,6 @@
 ### Changelog
 
-**2.9.0** (2026-12-06) — Adds "Scale sidebar width proportionally": sidebar widths now scale with the window in proportion to the workspace (ratio recorded on drag · collapsed sidebars untouched · native drag feel intact), plus a new General toggle (on by default) and a configurable minimum width
+**2.8.5** (2026-12-06) — Adds "Scale sidebar width proportionally": sidebar widths now scale with the window in proportion to the workspace (ratio recorded on drag · collapsed sidebars untouched · native drag feel intact), plus a new General toggle (on by default) and a configurable minimum width
 
 **New**
 

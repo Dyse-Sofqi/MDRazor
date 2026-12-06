@@ -1,13 +1,16 @@
 /**
  * MDRazor — 发版脚本（GitHub REST API 主链 + Gitee 镜像）
  *
- * 用法：`npm run release -- <版本号>`（例：`npm run release -- 2.6.9`）
+ * 用法：`npm run release -- <版本号>`（例：`npm run release -- 2.8.5`）
  *
  * 设计目标：把「发版流程」从散文固化成可执行链路——agent 与人都只跑这一条命令，
  * 不再手工拼 API 调用（2026-10-07 的 2.6.9 发布中，正是手工拼调用 + 验收过松
  * 导致 GitHub 上只落成草稿还误报成功）。
  *
  * 硬性规则（脚本内建，无法绕过）：
+ *   - **版本步进固定 0.0.1**：目标版本必须等于「已发布最高版本的末位 +1」
+ *     （2.8.4 → 2.8.5 → 2.8.6…），不随功能量跳 minor / major；
+ *     确需跳版时加 `--allow-version-jump` 显式放开，并在提交信息里写明原因；
  *   - **不推 git tag、不单独建 tag**：tag 由 release API 自动创建（无 v 前缀）；
  *   - **验收只用「草稿不可寻址」的两个端点**：`GET /releases/tags/<ver>` 与
  *     `GET /releases/latest`，两者都返回该版本且 draft=false 才算成功；
@@ -16,7 +19,7 @@
  *     422 already_exists 转「校验并补发布」分支，不另起炉灶。
  *
  * 步骤：
- *   0. 预检：版本四处一致 + CHANGELOG 有对应版本节 + 工作区干净 +
+ *   0. 预检：版本步进合规 + 版本四处一致 + CHANGELOG 有对应版本节 + 工作区干净 +
  *      远端 main == 本地 HEAD（可 --push 自动推）+ 三件套产物存在（默认先 build）
  *   1. GitHub：创建/校验 release → 草稿则补发布 → 上传缺失资产 → 双端点验收
  *   2. Gitee 镜像（GITEE_TOKEN 存在时；可 --skip-gitee）：推 main → 建 release
@@ -140,6 +143,7 @@ const DRY = flags.has('--dry-run');
 const NO_BUILD = flags.has('--no-build');
 const DO_PUSH = flags.has('--push');
 const SKIP_GITEE = flags.has('--skip-gitee');
+const ALLOW_VERSION_JUMP = flags.has('--allow-version-jump');
 
 const manifest = JSON.parse(readFileSync(join(ROOT, 'manifest.json'), 'utf8'));
 const version = versionArg ?? manifest.version;
@@ -158,6 +162,45 @@ const giteeSlug = remoteSlug('gitee');
 function readJson(rel) {
 	return JSON.parse(readFileSync(join(ROOT, rel), 'utf8'));
 }
+
+/**
+ * 发版步进规则：目标版本 = 已发布最高版本的末位 +1（每次只步进 0.0.1）。
+ *
+ * 版本号是发版序号，不是「功能量」的形容方式：功能再多也只加末位，
+ * 2.8.4 之后就是 2.8.5，不允许跳到 2.9.0。确需跳版（破坏性变更等）
+ * 加 --allow-version-jump 显式放开，并在提交信息里写明原因。
+ */
+function checkVersionStep() {
+	let released = {};
+	try {
+		released = readJson('versions.json');
+	} catch {
+		return;
+	}
+	const key = (v) => v.split('.').map(Number);
+	const cmp = (a, b) => {
+		const ka = key(a);
+		const kb = key(b);
+		for (let i = 0; i < 3; i++) if (ka[i] !== kb[i]) return ka[i] - kb[i];
+		return 0;
+	};
+	const others = Object.keys(released).filter((v) => v !== version && /^\d+\.\d+\.\d+$/.test(v));
+	if (others.length === 0) return;
+	const base = others.sort(cmp).at(-1);
+	const [major, minor, patch] = key(base);
+	const expected = `${major}.${minor}.${patch + 1}`;
+	if (version === expected) return;
+	if (ALLOW_VERSION_JUMP) {
+		log(`   ⚠ 跳版已放行（--allow-version-jump）：${base} → ${version}（规则要求 ${expected}）`);
+		return;
+	}
+	fail(
+		`版本步进不符合规则：上一版是 ${base}，本版应为 ${expected}（每次发版只步进 0.0.1）。\n` +
+			'   版本号不随功能量跳 minor / major；确需跳版时加 --allow-version-jump 并在提交信息里写明原因。',
+	);
+}
+
+checkVersionStep();
 
 /** 从 CHANGELOG.md 生成 release body（与既有发版惯例一致） */
 function buildBody() {
