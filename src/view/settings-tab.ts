@@ -24,6 +24,7 @@ import {
 	FIRST_LINE_INDENT_MAX,
 	applyFirstLineIndentClass,
 } from '../controller/general/first-line-indent';
+import { SIDEBAR_MIN_WIDTH_LIMIT } from '../controller/general/sidebar-width-scale';
 
 /**
  * 在 Obsidian 设置中显示的设置面板：设置 → 第三方插件 → MDRazor。
@@ -52,6 +53,10 @@ export class MDRazorSettingTab extends PluginSettingTab {
 	private firstLineIndentToggle?: import('obsidian').ToggleComponent;
 	private firstLineIndentSizeSetting?: Setting;
 
+	/** 「侧边栏宽度等比缩放」开关与最小宽度滑块（命令一键切换后同步显示） */
+	private sidebarWidthScaleToggle?: import('obsidian').ToggleComponent;
+	private sidebarWidthMinSetting?: Setting;
+
 	/** 当前激活的标签页索引（会话内记忆，设置面板重开时保留） */
 	private activeTabIndex = 0;
 
@@ -75,6 +80,8 @@ export class MDRazorSettingTab extends PluginSettingTab {
 		this.typewriterDeadZoneJumpSetting = undefined;
 		this.firstLineIndentToggle = undefined;
 		this.firstLineIndentSizeSetting = undefined;
+		this.sidebarWidthScaleToggle = undefined;
+		this.sidebarWidthMinSetting = undefined;
 		this.lazyListEl = undefined;
 
 		// 打开设置面板时重新应用一次运行态（body 开关类 / CSS 变量）：
@@ -198,6 +205,50 @@ export class MDRazorSettingTab extends PluginSettingTab {
 			);
 
 		this.applyFirstLineIndentChildVisibility();
+
+		new Setting(panel)
+			.setName(tr('侧边栏的宽度等比缩放', 'Scale Sidebar Width Proportionally'))
+			.setDesc(
+				tr(
+					'开启后，左右侧边栏的宽度按「占工作区宽度的比例」随窗口宽度等比缩放：拖动侧边栏边线改变宽度后记录该比例，窗口变宽 / 变窄时按比例重算像素宽度（主区相应变化），窗口恢复原宽度时侧边栏也回到拖拽时的宽度。Obsidian 把侧边栏宽度写死在行内样式的固定像素里，主题与 CSS 片段读不到这些值，所以纯 CSS 无法实现。原生拖拽手感完整保留（不拦截指针事件，只在拖拽结束后读取结果）；侧边栏折叠期间不干预宽度，展开后按比例恢复；多窗口（popout）各自独立缩放。移动端不适用（手机上侧边栏是自带宽度变量的抽屉）。关闭后立即恢复原生固定宽度行为',
+					'When enabled, the left and right sidebar widths scale with the window width in proportion to the workspace: after you drag a sidebar edge, the ratio is recorded and reapplied as pixels whenever the window gets wider or narrower (the main area adjusts accordingly); resizing the window back restores the width you dragged to. Obsidian writes sidebar widths as fixed pixels inline, where themes and CSS snippets cannot read them, so this cannot be done in pure CSS. Native drag feel is preserved (pointer events are never intercepted; the result is only read after the drag ends); collapsed sidebars are left untouched and restored proportionally when expanded; popout windows scale independently. Not applicable on mobile (the sidebar there is a drawer with its own width variable). Turning it off restores the native fixed-width behavior immediately.',
+				),
+			)
+			.addToggle((toggle) => {
+				this.sidebarWidthScaleToggle = toggle;
+				toggle
+					.setValue(this.plugin.settings.sidebarWidthScale)
+					.onChange(async (value) => {
+						this.plugin.settings.sidebarWidthScale = value;
+						await this.plugin.saveSettings();
+						this.applySidebarWidthScaleChildVisibility();
+					});
+			});
+
+		this.sidebarWidthMinSetting = new Setting(panel)
+			.setName(tr('侧边栏最小宽度', 'Sidebar Minimum Width'))
+			.setDesc(
+				tr(
+					'等比缩放时任一侧边栏不小于该宽度（px）。窗口窄到「按比例算出的宽度小于此值」时以本值为准（此时比例失效，以可读性优先）；仅「侧边栏的宽度等比缩放」开启时生效',
+					'The minimum width (px) either sidebar may shrink to while scaling. When the window is so narrow that the proportional width would fall below this value, this value wins (readability over exact proportion). Only applies while Sidebar Width Scaling is on.',
+				),
+			)
+			.addSlider((slider) =>
+				slider
+					.setLimits(
+						SIDEBAR_MIN_WIDTH_LIMIT.min,
+						SIDEBAR_MIN_WIDTH_LIMIT.max,
+						10,
+					)
+					.setValue(this.plugin.settings.sidebarWidthMin)
+					.setDynamicTooltip()
+					.onChange(async (value) => {
+						this.plugin.settings.sidebarWidthMin = value;
+						await this.plugin.saveSettings();
+					}),
+			);
+
+		this.applySidebarWidthScaleChildVisibility();
 
 		new Setting(panel)
 			.setName(tr('行内代码增强', 'Inline Code Enhancement'))
@@ -1247,5 +1298,22 @@ export class MDRazorSettingTab extends PluginSettingTab {
 		const show = this.plugin.settings.firstLineIndentEnabled;
 		// 用 CSS 类而非内联 style.display（Obsidian 审核规范），规则见 styles.css 的 .mdrazor-hidden
 		this.firstLineIndentSizeSetting?.settingEl.toggleClass('mdrazor-hidden', !show);
+	}
+
+	/**
+	 * 从当前设置值刷新「侧边栏宽度等比缩放」开关与最小宽度滑块显隐。
+	 * 由命令「切换侧边栏宽度等比缩放」一键切换后调用，使设置界面与设置对象保持一致。
+	 */
+	syncSidebarWidthScaleFromSettings(): void {
+		this.sidebarWidthScaleToggle?.setValue(this.plugin.settings.sidebarWidthScale);
+		this.applySidebarWidthScaleChildVisibility();
+	}
+
+	/**
+	 * 侧边栏缩放子设置项显隐：仅开关开启时显示「侧边栏最小宽度」。
+	 */
+	private applySidebarWidthScaleChildVisibility(): void {
+		const show = this.plugin.settings.sidebarWidthScale;
+		this.sidebarWidthMinSetting?.settingEl.toggleClass('mdrazor-hidden', !show);
 	}
 }

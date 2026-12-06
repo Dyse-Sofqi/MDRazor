@@ -28,7 +28,7 @@ MDRazor is an Obsidian plugin dedicated to honing your Markdown editing experien
 
 - **编辑体验** — 隐藏格式标记 · 空格可视化 · 符号边界提示（框内 `|` 与光标对齐 · 夜间模式弹框可见）· 鼠标/滚轮移动时行高亮 · 当前行高亮 · 打字机模式 · 点击同步（点击/拖拽选错行根治，含 mouseup 最终纠错）· callout 之后行点击/拖拽错位根治（块 widget 行盒空隙并入测量）· 编辑器测量守护（行高表陈旧点击偏移根治）· Callout 增强（单击保持渲染 · 标题单击折叠/展开 · 就地编辑面板 · 触屏编辑按钮 · 取消/丢弃 · 正文自适应增高 · 候选下拉）· 行内代码双击复制 · 行内代码光标可见性保护（空代码对输入不再倒序/跑出标记） · 首行缩进（排除非正文块 · 跟随「严格换行」· 预览与阅读双端）· 光标与滚轴位置持久化
 - **列表与结构** — 列表一体化（列一体化 / 勾选框一体化 / ← 选中勾选框字符 / 退格提升层级）· 回车软换行（任意单字符勾选框继承）· 选项聚焦 · 折叠同级列表/标题 · 活动行列表符号折叠 · 折叠项方向键穿越 · 目录聚焦 · 目录文件计数 · 批量删除空行（Markdown 感知）
-- **标签页与导航** — 默认在新标签页打开 · 内链/书签新标签页 · 垂直标签页（标签组 · 拖拽排序） · 自动保存工作区
+- **标签页与导航** — 默认在新标签页打开 · 内链/书签新标签页 · 垂直标签页（标签组 · 拖拽排序） · 自动保存工作区 · 侧边栏宽度等比缩放（拖拽记比例 · 随窗口等比 · 折叠不干预）
 - **命令与外观** — 自定义命令 · 隐藏命令 · 状态栏命令 · 右键菜单命令 · 图标选择 · 拖拽排序 · 左功能区管理 · 自动清理失联图片
 - **数据与性能** — 懒加载 · 配置休眠（停用不丢延迟）· 启动耗时统计 · 全局加载队列 · 数据镜像兜底 · 中英文 i18n
 
@@ -36,7 +36,7 @@ MDRazor is an Obsidian plugin dedicated to honing your Markdown editing experien
 
 - **Editing experience** — Hidden formatting marks · Whitespace visualization · Symbol boundary hint (tooltip `|` aligned with the caret · visible in dark mode) · Mouse/wheel line highlight · Current line highlight · Typewriter mode · Click sync (click/drag misplacement cure, incl. mouseup final correction) · Callout-following-row offset cure (block-widget line-box gap folded into measurement) · Measure guard (stale height-map click-offset cure) · Callout enhancement (single-click keeps rendering · title-click fold/expand · in-place editor · touch edit button · cancel/discard · auto-growing body · suggestion dropdown) · Inline code double-click copy · Inline-code caret visibility guard (typing in an empty pair never comes out reversed or outside the marks) · First-line indent (non-body blocks excluded · follows "Strict line breaks" · Live Preview + Reading view) · Cursor & scroll position persistence
 - **Lists & structure** — List integration (list marks / checkboxes / ← selects checkbox character / backspace level promotion) · Enter soft break (any single-character checkbox inheritance) · Focus list item · Fold sibling lists/headings · Fold via list bullet on the active line · Arrow-key traversal of folded items · Folder focus · Folder file count · Markdown-aware empty-line cleanup
-- **Tabs & navigation** — Open in new tab by default · Wikilinks and bookmarks in new tabs · Vertical tabs (tab groups · drag to reorder) · Workspace autosave
+- **Tabs & navigation** — Open in new tab by default · Wikilinks and bookmarks in new tabs · Vertical tabs (tab groups · drag to reorder) · Workspace autosave · Proportional sidebar width scaling (ratio recorded on drag · scales with the window · collapsed sidebars untouched)
 - **Commands & appearance** — Custom commands · Hidden commands · Status-bar commands · Context-menu commands · Icon picker · Drag-and-drop ordering · Left-ribbon management · Orphan image cleanup
 - **Data & performance** — Lazy loading · Dormant configs (delays survive disabling) · Startup timing stats · Global load queue · Data mirror fallback · English/Chinese i18n
 
@@ -62,6 +62,8 @@ MDRazor is an Obsidian plugin dedicated to honing your Markdown editing experien
 - **行内代码增强**（默认开启） — 双击编辑器中的行内代码（`` `code` ``）时，自动复制其完整内容（不含反引号）到剪贴板，弹出「已复制」提示；原生双击选词等行为完整保留（不 preventDefault、不派发事务），代码内容区间走 CM6 语法树解析（formatting-code 与 inline-code 标记配对，不依赖具体 DOM 结构；语法树未就绪时退回 DOM 边界估算，任何一步失败都放行原生行为）；Shift/Ctrl/Alt/Meta 双击（扩展选词等）、单击与拖选不受影响；围栏代码块天然排除；仅编辑模式（实时预览/源码模式）生效。
 
 - **首行缩进**（默认关闭） — 为**正文段落**的首行添加缩进（宽度 1~2 个中文字符可调，`1em` = 一个中文字符宽），自动排除标题、表格、无序/有序列表、引用与 callout、代码块、数学块、注释、HTML 块、frontmatter、脚注与链接引用定义、独立块 ID、纯图片段落等一切非正文块。**仅实时预览与阅读视图生效，源码模式刻意不生效**（缩进会把源码本身推右，看起来像误输入的空格）。**段落边界跟随 Obsidian 的「严格换行」设置**：非严格（Obsidian 默认，单回车即新行）时每个正文行都是段落首行、都缩进；严格时同段续行不缩进 —— 该设置变化即时生效。作用域收在 Obsidian 自己的正文容器内（编辑器要求 `.markdown-source-view`、阅读视图要求 `.markdown-reading-view`），提词器等借用主题类名的第三方视图不受影响。
+
+- **侧边栏的宽度等比缩放**（默认开启） — 让左右侧边栏的宽度随窗口宽度**等比缩放**：拖动侧边栏边线改变宽度后记录「该侧边栏宽度 ÷ 工作区宽度」的比例，窗口变宽 / 变窄时按该比例重算像素宽度（主区相应变化），窗口恢复原宽度时侧边栏回到拖拽时的宽度；比例基准在启动时用「当前内联宽度 ÷ 当前工作区宽度」自动建立，不需要先拖一次。Obsidian 把侧边栏宽度写进行内样式的**固定像素**，而官方 app.css 对 `.workspace-split` 没有宽度约束，窗口变窄时 flex 只能从主区扣空间、侧边栏纹丝不动 —— 主题与 CSS 片段读不到行内像素值，这个「拖拽 + 等比」在纯 CSS 里不可能实现，故由插件完成。**原生拖拽手感完整保留**：不拦截指针事件，拖拽期间不写宽度、只在结束后读取结果，并同步核心内部基准，缩放后再按下分隔条不会跳回旧宽度。**折叠期间不干预**（`is-sidedock-collapsed` / `display: none` / 宽度 0 时不计算也不写），展开后按比例恢复。任一侧边栏不小于「侧边栏最小宽度」（默认 180px，可调 120~480）；多窗口（popout）各自独立；移动端不适用（手机侧边栏是自带宽度变量的抽屉）。命令「切换侧边栏宽度等比缩放」（`mdrazor-toggle-sidebar-width-scale`）可绑定快捷键、与设置开关双向同步，关闭后立即恢复原生固定宽度行为。
 
 - **MD文档光标和滚轴位置持久化** — 设置入口在本模块（功能详见「标签页」节）。
 - **清理本地持久化数据** — 设置入口在本模块（功能详见「数据存储」节；由原「清理本地数据」改名而来）。
@@ -209,7 +211,7 @@ MDRazor is an Obsidian plugin dedicated to honing your Markdown editing experien
 
 在 Obsidian 设置 → 第三方插件 → MDRazor 中配置：
 
-- **通用** — 3 个开关 + 1 个滑块：鼠标/滚轮移动时行高亮、当前行高亮、首行缩进（含缩进宽度滑块，1~2 个中文字符；「MD文档光标和滚轴位置持久化」与「清理本地持久化数据」的设置入口亦在本模块）
+- **通用** — 4 个开关 + 2 个滑块：鼠标/滚轮移动时行高亮、当前行高亮、首行缩进（含缩进宽度滑块，1~2 个中文字符）、侧边栏的宽度等比缩放（含侧边栏最小宽度滑块，120~480px；「MD文档光标和滚轴位置持久化」与「清理本地持久化数据」的设置入口亦在本模块）
 - **隐藏样式** — 13 个开关：加粗、斜体、高亮、删除线、行内代码、转义符号、标题符号、双链符号、HTML 颜色标签、HTML 下划线符号、HTML 行标签、空格可视化、符号边界提示
 - **列表增强** — 13 个开关 + 1 个滑块：列一体化、勾选框一体化、退格提升层级、光标行列表符号折叠、回车软换行、选项聚焦（含二级子项最大展开数、滚轴同步、滚轴固定）、上下键默认不跳过被折叠的列表/标题项、目录聚焦、显示目录文件数量（含仅显示直接子项数量）
 - **标签页** — 9 个开关 + 1 个滑块：默认新标签页打开、垂直标签页、启动时自动打开侧边栏标签页、隐藏顶栏标签页、新标签页打开双链、新标签页打开书签、打字机模式（含死区外的不透明度、允许文档头部留存空白区域、死区下沿跳转上沿）
@@ -270,6 +272,8 @@ Features are organized into the eight settings-panel areas; every item has its o
 - **Inline code enhancement** (on by default) — double-clicking inline code (`` `code` ``) in the editor copies its full content (without backticks) to the clipboard with a "Copied" notice; native double-click word selection keeps working (no preventDefault, no transactions), the code range is resolved from the CM6 syntax tree (`formatting-code` + `inline-code` mark pairing, no reliance on specific DOM structure; a DOM-boundary fallback when the tree lags, and any failure hands control back to the native behaviour); Shift/Ctrl/Alt/Meta double-clicks, single clicks and drag selections are unaffected; fenced code blocks are excluded naturally; applies in the editor (Live Preview/source mode) only.
 
 - **First-line indent** (off by default) — indents the first line of **body paragraphs** (width adjustable between 1 and 2 CJK characters, `1em` = one CJK character), automatically excluding every non-body block: headings, tables, unordered/ordered lists, blockquotes and callouts, fenced code, math, comments, HTML blocks, frontmatter, footnote and link reference definitions, standalone block IDs, and image-only paragraphs. **Applies to Live Preview and Reading view only; source mode is deliberately excluded** (indenting there pushes the source itself right, looking like stray typed spaces). **Paragraph boundaries follow Obsidian's "Strict line breaks" setting**: in non-strict mode (Obsidian's default, where a single Enter starts a new line) every body line is a paragraph first line and is indented, while strict mode leaves continuation lines of the same paragraph un-indented — changing the setting takes effect immediately. The scope stays inside Obsidian's own body containers (`.markdown-source-view` for the editor, `.markdown-reading-view` for the reading view), so third-party views that borrow the theme's markdown classes (such as a teleprompter) are unaffected.
+
+- **Proportional sidebar width scaling** (on by default) — lets both sidebars **scale with the window width in proportion to the workspace**: dragging a sidebar edge records "that sidebar's width ÷ workspace width", and whenever the window gets wider or narrower the pixel width is recomputed from that ratio (the main area adjusts accordingly); resizing the window back restores the dragged width, and the baseline ratio is derived at startup from "current inline width ÷ current workspace width", so no drag is needed first. Obsidian writes sidebar widths as **fixed pixels inline** while the official app.css puts no width constraint on `.workspace-split`, so narrowing the window can only take space from the main area — and since themes and CSS snippets cannot read inline pixel values, this "drag + proportion" behavior is impossible in pure CSS, hence the plugin. **Native drag feel is preserved**: pointer events are never intercepted, no width is written during a drag (the result is only read afterwards), and the core's internal baseline is kept in sync so the splitter does not snap back after a resize. **Collapsed sidebars are untouched** (`is-sidedock-collapsed` / `display: none` / zero width: neither ratios nor widths are computed) and restored proportionally on expand. Neither sidebar shrinks below "Sidebar minimum width" (180 px by default, 120–480 adjustable); popout windows scale independently; mobile is skipped (the sidebar there is a drawer with its own width variable). The command "Toggle Sidebar Width Scaling" (`mdrazor-toggle-sidebar-width-scale`) can take a hotkey and stays in sync with the toggle, and turning it off restores native fixed-width behavior immediately.
 
 - **Cursor & scroll position persistence** and **Clear local persisted data** — settings entries live here (see Tabs / Data storage).
 
@@ -335,7 +339,7 @@ Hide Markdown mark symbols: marks stay invisible by default — including while 
 
 ### Settings
 
-Configure in Obsidian → Settings → Community plugins → MDRazor. The eight modules appear as tabs (active tab remembered for the plugin's lifetime): General (3 toggles + 1 slider), Hidden Styling (14), List Enhancement (13 toggles + 1 slider), Tabs (9 toggles + 1 slider), Status Bar (4), Left Ribbon (1), Context Menu (3), Lazy Loading (1 master + per-plugin delays).
+Configure in Obsidian → Settings → Community plugins → MDRazor. The eight modules appear as tabs (active tab remembered for the plugin's lifetime): General (4 toggles + 2 sliders), Hidden Styling (14), List Enhancement (13 toggles + 1 slider), Tabs (9 toggles + 1 slider), Status Bar (4), Left Ribbon (1), Context Menu (3), Lazy Loading (1 master + per-plugin delays).
 
 ### Data storage
 

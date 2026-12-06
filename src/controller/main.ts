@@ -73,6 +73,8 @@ import {
 } from './general/first-line-indent-reading';
 import { registerFirstLineIndentToggle } from './general/first-line-indent-toggle';
 import { registerMeasureGuard } from './general/measure-guard';
+import { registerSidebarWidthScale } from './general/sidebar-width-scale';
+import type { SidebarWidthScaleControl } from './general/sidebar-width-scale';
 import { createClickSyncExtension } from './general/click-sync';
 
 /**
@@ -123,6 +125,9 @@ export default class MDRazorPlugin extends Plugin {
 
 	/** 启动耗时记录器（「立即检查」弹窗数据来源，onload 即启动采样） */
 	startupTimings!: StartupTimingRecorder;
+
+	/** 侧边栏宽度等比缩放（设置面板 / 命令 / 窗口缩放共用） */
+	sidebarWidthScale!: SidebarWidthScaleControl;
 
 	async onload() {
 		await this.loadSettings();
@@ -224,6 +229,18 @@ export default class MDRazorPlugin extends Plugin {
 			},
 			() => this.settings.contextMenuFirstLineIndent,
 		);
+
+		// 注册通用功能：侧边栏宽度等比缩放（设置项默认开启；拖拽结束记录比例，
+		// 窗口 / popout 尺寸变化时按比例写回内联宽度，纯 CSS 无法实现）
+		this.sidebarWidthScale = registerSidebarWidthScale(this, {
+			isEnabled: () => this.settings.sidebarWidthScale,
+			getMinWidth: () => this.settings.sidebarWidthMin,
+			setEnabled: async (value) => {
+				this.settings.sidebarWidthScale = value;
+				await this.saveSettings();
+				this.settingTab?.syncSidebarWidthScaleFromSettings();
+			},
+		});
 
 		// 注册编辑器测量守护（始终开启）：样式注入/晚到字体触发重排时
 		// 强制 requestMeasure 刷新 CM6 行高表，根治「点击行上半部落到上一行」
@@ -563,5 +580,12 @@ export default class MDRazorPlugin extends Plugin {
 			topPadding: this.settings.typewriterTopPadding,
 			bottomJumpToTop: this.settings.typewriterBottomJumpToTop,
 		});
+		// 侧边栏宽度等比缩放：启用 / 停用 / 最小宽度变化都要立刻生效。
+		// 独立 try/catch —— 布局模块抛错不应连累上面的编辑器配置同步。
+		try {
+			this.sidebarWidthScale?.sync();
+		} catch (e) {
+			console.error('[MDRazor] 同步侧边栏宽度等比缩放失败', e);
+		}
 	}
 }

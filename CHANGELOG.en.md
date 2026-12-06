@@ -1,5 +1,28 @@
 ### Changelog
 
+**2.9.0** (2026-12-06) — Adds "Scale sidebar width proportionally": sidebar widths now scale with the window in proportion to the workspace (ratio recorded on drag · collapsed sidebars untouched · native drag feel intact), plus a new General toggle (on by default) and a configurable minimum width
+
+**New**
+
+- **Proportional sidebar width scaling (on by default)** — Obsidian writes sidebar widths as fixed pixels inline (core `setElSize` → `flex: 0 0 auto; width: 300px`), and the official app.css puts no width constraint on `.workspace-split` (its `width:100%` is overridden by the inline value). So when the window narrows, flex can only take space from the compressible main area while both sidebars stay put — leaving the main area squeezed to a sliver. With this on, **dragging a sidebar edge records the ratio "width ÷ workspace width"**, and whenever the window gets wider or narrower the pixel width is recomputed from that ratio (the main area adjusts accordingly); resizing the window back restores the width you dragged to. The baseline ratio is derived at startup from "current inline width ÷ current workspace width", so no drag is needed first. Themes and CSS snippets cannot read inline pixel values, so "drag + proportion" is impossible in pure CSS — hence the plugin.
+- **Native drag feel preserved** — Pointer events are never intercepted; no width is written while a drag is in progress and the result is only read afterwards (MutationObserver plus a 200 ms quiet period marks the end of a drag). Each written width also updates the core sidedock's internal baseline, so pressing the splitter after a window resize no longer snaps the sidebar back to a stale value (measured: the first drag step already tracks the pointer exactly).
+- **Collapsed sidebars untouched** — While a sidebar is collapsed (`is-sidedock-collapsed` / `display: none` / zero width), neither ratios nor widths are touched; expanding restores the proportional width. Resizing the window while collapsed is honored on expand.
+- **Minimum width floor** — Neither sidebar shrinks below "Sidebar minimum width" (180 px by default, adjustable 120–480). When the window is so narrow that the proportional value would fall below it, the floor wins and readability takes priority.
+- **Per-window isolation** — Every window's `.workspace` gets its own observers and ratio, so the main window and popouts never interfere; mobile is skipped (the sidebar there is a drawer with its own width variable).
+- **Command and settings** — Settings → General gains "Scale sidebar width proportionally" and "Sidebar minimum width" (hidden while the toggle is off); the command "Toggle Sidebar Width Scaling" (`mdrazor-toggle-sidebar-width-scale`) can take a hotkey and stays in sync with the toggle both ways. Turning it off restores native fixed-width behavior immediately (the width freezes at its current value and stops following the window).
+
+**Implementation**
+
+- New `controller/general/sidebar-width-scale.ts`: a MutationObserver watches both sidebars' and the workspace's own `style` / `class` (class churn inside editors is ignored) and commits the ratio after the drag settles; a ResizeObserver on `.workspace` (closer to the real layout width than `window.resize`, and it naturally covers each popout) reframes and writes the proportional width on rAF. Sidebar detection matches both class generations (`.mod-left-split` / `.mod-primary-split`, `.mod-right-split` / `.mod-secondary-split`); only the inline `width` is written and the core's `flex` is never touched.
+- Self-trigger guard: widths the plugin writes are recorded (value + timestamp), and an observed style change that matches within a 150 ms window is skipped, so a "write → observe → write" loop cannot start. Measured: one viewport change produces exactly two width writes (one per side).
+- Expand correction: the core may write a sidebar's width back more than 100 ms after expanding it, so the "class cleared but no box yet" state is retried a bounded number of times — otherwise an expanded sidebar would stick to its pre-collapse fixed width.
+- Disabling / unloading disconnects every observer, timer and pointer listener while keeping the last pixel width — clearing the inline `width` would leave a `0 0 auto` sidebar without a width and collapse the layout, whereas keeping the pixels is exactly the native fixed-width behavior.
+
+**Known limits**
+
+- When the two ratios nearly sum to 1 the main area gets very small — the same as an extreme native drag, and no extra interaction limit is imposed.
+- While a window is occluded or minimized, ResizeObserver is throttled by the render loop, so scaling lands as soon as the window becomes visible again.
+
 **2.8.4** (2026-12-06) — Tightens the left indentation of vertical tabs
 
 **Visual fix**

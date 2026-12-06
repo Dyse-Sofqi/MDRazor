@@ -46,6 +46,12 @@ export interface MDRazorSettings {
 	firstLineIndentEnabled: boolean;
 	/** 首行缩进宽度（1~2 个中文字符；1em = 一个中文字符宽）。仅开关开启时生效 */
 	firstLineIndentSize: number;
+	/** 侧边栏的宽度等比缩放：侧边栏宽度按「占工作区宽度的比例」随窗口宽度缩放
+	 *  （核心把宽度写成内联固定像素，纯 CSS 改不动）。拖拽结束时记录比例，
+	 *  窗口变化时按比例写回；折叠期间不干预，展开后恢复。移动端不适用 */
+	sidebarWidthScale: boolean;
+	/** 侧边栏最小宽度（px）：等比缩放时任一侧边栏不小于该值（默认 180） */
+	sidebarWidthMin: number;
 
 	// ── 懒加载 (controller/lazy-load/) ──
 	/** 懒加载总开关：关闭时全部插件按 Obsidian 默认方式（自然顺序）加载 */
@@ -265,6 +271,9 @@ export const DEFAULT_SETTINGS: MDRazorSettings = {
 
 	firstLineIndentEnabled: false,
 	firstLineIndentSize: 2,
+
+	sidebarWidthScale: true,
+	sidebarWidthMin: 180,
 
 	lazyLoadEnabled: false,
 	lazyLoadPlugins: {},
