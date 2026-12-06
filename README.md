@@ -28,7 +28,7 @@ MDRazor is an Obsidian plugin dedicated to honing your Markdown editing experien
 
 - **编辑体验** — 隐藏格式标记 · 空格可视化 · 符号边界提示（框内 `|` 与光标对齐 · 夜间模式弹框可见）· 鼠标/滚轮移动时行高亮 · 当前行高亮 · 打字机模式 · 点击同步（点击/拖拽选错行根治，含 mouseup 最终纠错）· callout 之后行点击/拖拽错位根治（块 widget 行盒空隙并入测量）· 编辑器测量守护（行高表陈旧点击偏移根治）· Callout 增强（单击保持渲染 · 标题单击折叠/展开 · 就地编辑面板 · 触屏编辑按钮 · 取消/丢弃 · 正文自适应增高 · 候选下拉）· 行内代码双击复制 · 行内代码光标可见性保护（空代码对输入不再倒序/跑出标记） · 首行缩进（排除非正文块 · 跟随「严格换行」· 预览与阅读双端）· 光标与滚轴位置持久化
 - **列表与结构** — 列表一体化（列一体化 / 勾选框一体化 / ← 选中勾选框字符 / 退格提升层级）· 回车软换行（任意单字符勾选框继承）· 选项聚焦 · 折叠同级列表/标题 · 活动行列表符号折叠 · 折叠项方向键穿越 · 目录聚焦 · 目录文件计数 · 批量删除空行（Markdown 感知）
-- **标签页与导航** — 默认在新标签页打开 · 内链/书签新标签页 · 垂直标签页 · 自动保存工作区
+- **标签页与导航** — 默认在新标签页打开 · 内链/书签新标签页 · 垂直标签页（标签组 · 拖拽排序） · 自动保存工作区
 - **命令与外观** — 自定义命令 · 隐藏命令 · 状态栏命令 · 右键菜单命令 · 图标选择 · 拖拽排序 · 左功能区管理 · 自动清理失联图片
 - **数据与性能** — 懒加载 · 配置休眠（停用不丢延迟）· 启动耗时统计 · 全局加载队列 · 数据镜像兜底 · 中英文 i18n
 
@@ -36,7 +36,7 @@ MDRazor is an Obsidian plugin dedicated to honing your Markdown editing experien
 
 - **Editing experience** — Hidden formatting marks · Whitespace visualization · Symbol boundary hint (tooltip `|` aligned with the caret · visible in dark mode) · Mouse/wheel line highlight · Current line highlight · Typewriter mode · Click sync (click/drag misplacement cure, incl. mouseup final correction) · Callout-following-row offset cure (block-widget line-box gap folded into measurement) · Measure guard (stale height-map click-offset cure) · Callout enhancement (single-click keeps rendering · title-click fold/expand · in-place editor · touch edit button · cancel/discard · auto-growing body · suggestion dropdown) · Inline code double-click copy · Inline-code caret visibility guard (typing in an empty pair never comes out reversed or outside the marks) · First-line indent (non-body blocks excluded · follows "Strict line breaks" · Live Preview + Reading view) · Cursor & scroll position persistence
 - **Lists & structure** — List integration (list marks / checkboxes / ← selects checkbox character / backspace level promotion) · Enter soft break (any single-character checkbox inheritance) · Focus list item · Fold sibling lists/headings · Fold via list bullet on the active line · Arrow-key traversal of folded items · Folder focus · Folder file count · Markdown-aware empty-line cleanup
-- **Tabs & navigation** — Open in new tab by default · Wikilinks and bookmarks in new tabs · Vertical tabs · Workspace autosave
+- **Tabs & navigation** — Open in new tab by default · Wikilinks and bookmarks in new tabs · Vertical tabs (tab groups · drag to reorder) · Workspace autosave
 - **Commands & appearance** — Custom commands · Hidden commands · Status-bar commands · Context-menu commands · Icon picker · Drag-and-drop ordering · Left-ribbon management · Orphan image cleanup
 - **Data & performance** — Lazy loading · Dormant configs (delays survive disabling) · Startup timing stats · Global load queue · Data mirror fallback · English/Chinese i18n
 
@@ -154,10 +154,11 @@ MDRazor is an Obsidian plugin dedicated to honing your Markdown editing experien
 
 - **新标签页打开书签** — 点击 Obsidian 核心插件「书签」视图中的文件书签时，自动检测目标文件是否已存在标签页：若已存在则跳转到该标签页，否则在新标签页中打开。Ctrl/Meta/Shift+ 点击时恢复 Obsidian 原生行为。
 
-- **🗂️ 垂直标签页** — 在文件列表中为已打开的文件提供标签页管理。顶部添加切换按钮（`arrow-left-right` 图标），一键切换「仅标签页」视图，隐藏未打开的文件和空文件夹；已打开的文件标题右侧显示关闭按钮。支持「仅标签页」与「完整目录」两种视图切换。标签页视图下隐藏未打开的文件和空文件夹，专注当前工作文件。关闭按钮显示在标题右侧，一目了然。关闭当前激活标签页时自动聚焦上一个标签页，与原生标签栏行为一致。顶部「切换标签页视图」按钮可独立隐藏（见「展示/隐藏切换标签页视图按钮」开关），隐藏后仍可通过命令面板命令或快捷键切换视图。
+- **🗂️ 垂直标签页** — 独立显示在左侧边栏的标签页（图标 `folder-open`）：所有已打开的文件**平铺**成标签页列表（不再展示文件目录层级），点击即跳转到对应标签页（未打开则打开），标题右侧的关闭按钮直接关闭，关闭当前激活标签页时自动聚焦上一个、与原生标签栏一致；中键/Ctrl+点击在新标签页打开，右键弹出原生文件菜单。**拖拽**（指针实现，按下稍微移动即生效，不用等浏览器判定；拖动一开始就会先切换到被拖的标签页、期间不触发其它标签的悬停特效与文件名提示，与 Edge 一致）：被拖的标签页 / 组标题会变成一张**跟随光标悬浮的卡片**（不倾斜，与落点那一格同左同宽），**原位置整块留空**——不是半透明占位，落点由周围标签的位置暗示；**只能上下移动**（鼠标左右位移被忽略，只有进出标签组时才对齐组内缩进）。拖动中不预留虚线占位框：越过邻居中线时被拖的行直接与它**互换位置**，其余行平滑滑动让位，列表高度不变；也没有落点线或整块描边（拖到顶部 / 底部不会出现边框变色）。标签组与未分组标签页同级、可互相排序：标签页能在未分组区、组内、跨组之间移动，也能落到标签组**后面**（拖到组与下一个块之间的空隙或列表末尾即可）；拖组标题还能把整组挪到标签页之间。**自定义标签组**（仿 Edge）为单一层级、不能嵌套，一个标签页最多属于一个组：组标题是彩色胶囊（折叠箭头 + 组名），悬停出现 `+`（把未分组标签页加进来）与 `✎`（改名称、从 9 种颜色里选色），组内标签由同色竖线串起；右键空白处新建组，右键标签页可新建组（含该标签页）或加入已有组；右键标签组还可取消组合（保留标签页）或删除组（连带关闭组内标签页）。标签组与顺序持久化在插件设置中。标签页右键菜单已补齐顶栏标签的关键项：**关闭标签页 / 关闭其他标签页 / 关闭右侧标签页**，其后是归组操作与原生文件菜单项。默认启动时自动打开（见「启动时自动打开侧边栏标签页」开关），也可随时通过命令面板命令「垂直标签页」打开。
 
-- **目录展开关联标签页** — 开启后，从垂直标签页视图切换回文件列表时，仅展开包含已打开标签页的文件夹；关闭后，切换时恢复文件列表原来的展开结构。
+- **隐藏顶栏标签页** — 主区域顶部的横向标签条可以一键隐藏，**只隐藏标签本身**（标签条、`+`、标签列表按钮），顶栏这一行保留：仍可用它拖动窗口（不会误拖到标签），最右侧的侧边栏伸缩按钮也还在，文件标题栏与面包屑、侧边栏自己的标签头都不受影响。与「垂直标签页」**完全解耦**：不论是否开启垂直标签页都能用。除了设置项，内置标题栏里（阅读 / 编辑按钮左侧）有一个图标按钮，点一下就能切换：**显示时用 `square-padding-top`（方框 + 顶部短横），隐藏时换成 `square`（朴素方框）**，状态只看图标形状，不发生颜色变化；两者都是 lucide 原生图标，旧版 Obsidian 用插件注册的等价兜底。运行态覆盖所有窗口，弹出窗口同样生效。
 
+- **分栏分割线不压圆角** — 主题把每个 pane 做成圆角卡片时，主区上下分栏之间的分割线会压在卡片下沿、和圆角粘在一起；这里对主区的拖拽线做与侧边栏相同的处理（只把线条颜色设为透明，拖拽热区不变）。
 - **MD文档光标和滚轴位置持久化** — 自动记录 Markdown 文档的光标与滚动位置，重新打开文档时还原上次位置。位置变更停止 250ms 后一次性记录最终位置（连续变更只记一次），关闭标签页时立即保存末位，性能开销低。位置记录保存在 Obsidian 配置目录（默认 `.obsidian/`）的 `md-razor-position-cache.json`，卸载重装插件后仍保留；旧版插件目录缓存（`position-cache.json`）首次加载时自动迁移。设置入口已移至「通用」模块。2.6.1 起，还原光标的事务在本轮 CM6 更新结束之后派发（`queueMicrotask`）：此前它发生在更新周期内，遇到「整档替换」类事务（首次加载、其他插件全文件格式化、外部改动重载）会抛 `Calls to EditorView.update are not allowed while an update is in progress`，并连带让该编辑器的位置追踪被销毁、恢复功能静默失效。
 
 - **打字机模式** — 开启后聚焦中部阅读带：视口高度分为顶部 1/8、中部 3/4、底部 1/8，死区（12.5%~87.5%）之外（顶部/底部 1/8）的行按「死区外的不透明度」淡化显示，死区内与当前行保持明亮。光标跨行时维持视觉位置：落入顶部 1/8 → 滚回死区上沿（12.5%）；落入底部 1/8 → 默认滚回死区下沿（87.5%）。子设置项「死区外的不透明度」为 0-100 数值拉杆（默认 50），100 为完全不淡化；子开关「允许文档头部留存空白区域」（默认开启）开启后在文档顶部预留视口高度 1/8 的空白，使光标位于文档第一行时也能滚入中部区域；子开关「死区下沿跳转上沿」（默认关闭）开启后，光标跨过死区下沿时跳到上沿（12.5%）而非滚回下沿。子设置项仅模式开启时显示。命令「开启/关闭打字机模式」（`mdrazor-toggle-typewriter`）可绑定快捷键，与设置开关双向同步。
@@ -212,7 +213,7 @@ MDRazor is an Obsidian plugin dedicated to honing your Markdown editing experien
 - **通用** — 3 个开关 + 1 个滑块：鼠标/滚轮移动时行高亮、当前行高亮、首行缩进（含缩进宽度滑块，1~2 个中文字符；「MD文档光标和滚轴位置持久化」与「清理本地持久化数据」的设置入口亦在本模块）
 - **隐藏样式** — 13 个开关：加粗、斜体、高亮、删除线、行内代码、转义符号、标题符号、双链符号、HTML 颜色标签、HTML 下划线符号、HTML 行标签、空格可视化、符号边界提示
 - **列表增强** — 13 个开关 + 1 个滑块：列一体化、勾选框一体化、退格提升层级、光标行列表符号折叠、回车软换行、选项聚焦（含二级子项最大展开数、滚轴同步、滚轴固定）、上下键默认不跳过被折叠的列表/标题项、目录聚焦、显示目录文件数量（含仅显示直接子项数量）
-- **标签页** — 9 个开关 + 1 个滑块：默认新标签页打开、垂直标签页、展示/隐藏切换标签页视图按钮、新标签页打开双链、新标签页打开书签、目录展开关联标签页、打字机模式（含死区外的不透明度、允许文档头部留存空白区域、死区下沿跳转上沿）
+- **标签页** — 9 个开关 + 1 个滑块：默认新标签页打开、垂直标签页、启动时自动打开侧边栏标签页、隐藏顶栏标签页、新标签页打开双链、新标签页打开书签、打字机模式（含死区外的不透明度、允许文档头部留存空白区域、死区下沿跳转上沿）
 - **状态栏** — 4 个开关：工作区切换、自动更新工作区布局、侧边栏伸缩按钮、隐藏样式启闭按钮
 - **左功能区** — 1 个开关：清理失联图片（启用后 ribbon 显示垃圾桶图标，扫描未引用图片）
 - **右键菜单** — 3 个开关：展开/折叠同级列表或标题、批量删除空行、开启/关闭首行缩进（在编辑器右键菜单中添加同名菜单项；命令始终注册不受开关影响）

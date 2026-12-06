@@ -30,6 +30,7 @@ skills-lock.json
 
 # WorkBuddy AI metadata
 .workbuddy-ai/
+.workbuddy/
 
 # Exclude macOS Finder (System Explorer) View States
 .DS_Store

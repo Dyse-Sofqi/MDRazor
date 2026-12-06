@@ -117,11 +117,16 @@ export interface MDRazorSettings {
 	tabEnhancerDefaultOpen: boolean;
 	tabEnhancerOpenLink: boolean;
 	tabEnhancerOpenBookmark: boolean;
+	/** 垂直标签页：在左侧边栏以独立标签页列出所有已打开的文件（按目录分组） */
 	verticalTabsEnabled: boolean;
-	verticalTabsViewActive: boolean;
-	/** 在文件列表工具栏显示「切换标签页视图」按钮（垂直标签页开启时生效） */
-	verticalTabsToggleButtonEnabled: boolean;
-	tabExpansionAssociatedFolders: boolean;
+	/** 启动时若左侧边栏中没有「垂直标签页」标签页则自动打开（垂直标签页开启时生效） */
+	verticalTabsAutoOpen: boolean;
+	/** 隐藏顶栏标签页：主区域顶部的横向标签条不再显示（仅在垂直标签页开启时生效） */
+	hideTopTabBar: boolean;
+	/** 垂直标签页的自定义标签组（单一层级、不可嵌套，一个标签页最多属于一个组） */
+	verticalTabGroups: VerticalTabGroup[];
+	/** 顶层顺序：未分组标签页与标签组同级混排（标签组不是「容器」，可被插在标签页之间） */
+	verticalTabLayout: VerticalTabLayoutEntry[];
 	positionPersistenceEnabled: boolean;
 
 	// ── 状态栏 (controller/status-bar-enhancer/) ──
@@ -170,6 +175,48 @@ export interface MDRazorSettings {
 	hiddenContextMenuCommands: Record<string, boolean>;
 	contextMenuCommandOrder: string[];
 }
+
+/**
+ * 垂直标签页的自定义标签组（单一层级，不能嵌套）。
+ */
+/**
+ * 标签组可选颜色（仿 Edge 标签组配色）。
+ * 只是调色板键，实际色值在 styles.css 里按 `data-color` 映射，主题可覆盖。
+ */
+export const VERTICAL_TAB_GROUP_COLORS = [
+	'blue',
+	'teal',
+	'green',
+	'yellow',
+	'orange',
+	'red',
+	'pink',
+	'purple',
+	'grey',
+] as const;
+
+export type VerticalTabGroupColor = (typeof VERTICAL_TAB_GROUP_COLORS)[number];
+
+export interface VerticalTabGroup {
+	/** 稳定 ID（菜单 / 拖拽 / 持久化都用它） */
+	id: string;
+	/** 显示名（默认「标签组 N」，可重命名） */
+	name: string;
+	/** 组内标签页路径，数组顺序即展示顺序 */
+	paths: string[];
+	/** 是否折叠 */
+	collapsed: boolean;
+	/** 组配色（标题胶囊与左侧色条） */
+	color: VerticalTabGroupColor;
+}
+
+/**
+ * 垂直标签页的顶层条目：一个未分组标签页，或一个标签组。
+ * 二者同级 —— 标签组可以被拖到标签页之间，标签页也可以落在组的前后。
+ */
+export type VerticalTabLayoutEntry =
+	| { type: 'tab'; path: string }
+	| { type: 'group'; id: string };
 
 /**
  * 左功能区自定义命令条目。
@@ -257,9 +304,10 @@ export const DEFAULT_SETTINGS: MDRazorSettings = {
 	tabEnhancerOpenLink: true,
 	tabEnhancerOpenBookmark: true,
 	verticalTabsEnabled: true,
-	verticalTabsViewActive: false,
-	verticalTabsToggleButtonEnabled: true,
-	tabExpansionAssociatedFolders: true,
+	verticalTabsAutoOpen: true,
+	hideTopTabBar: false,
+	verticalTabGroups: [],
+	verticalTabLayout: [],
 	positionPersistenceEnabled: true,
 
 	statusBarEnhancement: true,

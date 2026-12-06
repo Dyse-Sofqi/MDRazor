@@ -159,6 +159,51 @@ div.nav-folder-title {
 	min-width: 0;
 }
 
+/* ── 隐藏顶栏标签页（只隐藏标签，保留顶栏本身） ── */
+/*
+ * 顶栏容器 .workspace-tab-header-container 一肩多职，**不能整条 display:none**：
+ *   - .workspace-tab-header-container-inner  ← 横向标签条
+ *   - .workspace-tab-header-new-tab / -tab-list ← 「+」与标签列表按钮
+ *   - .workspace-tab-header-spacer           ← 撑满剩余宽度的窗口拖拽区
+ *   - .sidebar-toggle-button                 ← 最右侧的侧边栏伸缩按钮
+ * 整条隐藏会连拖拽区与伸缩按钮一起消失，顶栏被下方 .view-header 顶上来。
+ * 因此只隐藏标签相关的三个子元素：容器保留高度、背景与底边，spacer 自动
+ * 撑满整行继续充当窗口拖拽区（拖动顶栏不会误拖到标签）。
+ * 由 body 开关类驱动，仅在「垂直标签页」开启且用户打开该项时挂上
+ * （controller/tab-enhancer/hide-tab-bar.ts）。
+ */
+body.mdrazor-hide-tab-bar .workspace-split.mod-root .workspace-tab-header-container-inner,
+body.mdrazor-hide-tab-bar .workspace-split.mod-root .workspace-tab-header-new-tab,
+body.mdrazor-hide-tab-bar .workspace-split.mod-root .workspace-tab-header-tab-list {
+	display: none;
+}
+
+/* 只剩空白 + 伸缩按钮的一行：整行可拖动窗口；按钮仍可点击 */
+body.mdrazor-hide-tab-bar .workspace-split.mod-root .workspace-tab-header-container,
+body.mdrazor-hide-tab-bar .workspace-split.mod-root .workspace-tab-header-spacer {
+	-webkit-app-region: drag;
+}
+body.mdrazor-hide-tab-bar .workspace-split.mod-root .workspace-tab-header-container > .sidebar-toggle-button,
+body.mdrazor-hide-tab-bar .workspace-split.mod-root .workspace-tab-header-container > .clickable-icon {
+	-webkit-app-region: no-drag;
+}
+
+
+/* ── 主区分栏的拖拽线：与侧边栏一样隐去 ── */
+/*
+ * 主题把每个 pane 的 .workspace-tab-container 做成 1px 圆角卡片，同时给分栏之间
+ * 的 .workspace-leaf-resize-handle 保留 border-bottom：上下分栏时那条线正好压在
+ * 卡片下沿，与底部圆角「粘」在一起，看起来像分割线穿过了圆角。
+ * 主题只对左栏做了 border-bottom-color: transparent（原文注释「避免直线穿过卡片
+ * 的圆角」），主区漏了 —— 这里补同样的一刀。
+ * 只改颜色、不改宽度：拖拽热区与悬停时的光标都不受影响。
+ * !important 用于压过核心的 `.workspace-split.mod-horizontal > * >
+ * .workspace-leaf-resize-handle`（与这里同为 3 个类，靠加载顺序不稳）。
+ */
+.workspace-split.mod-root .workspace-leaf-resize-handle {
+	border-bottom-color: transparent !important;
+}
+
 /* ── 垂直标签页 ── */
 
 /* 关闭按钮：靠右对齐，大小不撑大行高 */
@@ -186,28 +231,358 @@ div.nav-folder-title {
 }
 
 /*
- * Tabs-only view: hide the real virtual-scroller file list and show a
- * custom filtered DOM list instead. Custom list uses identical Obsidian
- * tree-item CSS classes — all theme styles apply automatically.
+ * 垂直标签页：独立的左侧边栏视图（不再注入文件列表）。
+ * 列表复用原生的 .nav-files-container / .tree-item 类名，主题样式自动继承；
+ * 根容器撑满视图高度，列表自己滚动。
  */
-.mdr-vertical-tabs-view .nav-files-container:not(.mdr-vt-custom-list) {
-	display: none;
-}
-.mdr-vt-custom-list {
-	overflow-y: auto;
+.mdr-vt-root {
+	display: flex;
+	flex-direction: column;
 	flex: 1 1 auto;
+	height: 100%;
+	min-height: 0;
+	overflow: hidden;
+}
+/* 视图容器去掉通用内边距，列表自己撑满并滚动（data-type 来自视图类型 ID） */
+.workspace-leaf-content[data-type='md-razor-vertical-tabs'] .view-content {
+	padding: 0;
+	overflow: hidden;
 }
 /*
- * Custom list uses .is-collapsed class to hide children in place
- * (real file-explorer removes children from DOM entirely via
- * setCollapsed(), so no built-in CSS rule exists for this).
+ * 列表沿用原生的 .nav-files-container：左右内边距、行内边距、悬停底色都直接
+ * 继承主题对文件列表的定义（这也是「文字偏右」的根源 —— 自己写 padding 会
+ * 与主题/片段对 .nav-files-container 内行的收紧规则脱节）。这里只补纵向
+ * 间距与滚动容器声明，不覆盖侧向内边距。
  */
-.mdr-vt-custom-list .nav-folder.is-collapsed > .nav-folder-children {
+.mdr-vt-list {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	padding-block: var(--size-4-1) var(--size-4-6);
+	/* 左右内边距对齐文件列表：--mdr-vt-* 由视图读取文件列表的计算值写入，
+	   主题/片段没定义时退回 Obsidian 的常规值 */
+	padding-inline: var(--mdr-vt-list-pad-start, var(--size-4-3))
+		var(--mdr-vt-list-pad-end, var(--size-4-3));
+}
+
+/* 标签行的左内边距以「文件列表行」的实际计算值为基准（见 vertical-tabs-view.ts 的
+   syncNavMetrics），再扣掉 pill 的内收量，保证文字位置与文件列表基本对齐。 */
+.mdr-vt-tab > .nav-file-title {
+	/* 行内缩进：整个 pill 向内收 5px，圆角与左右缝隙才看得见；行内边距同步减掉
+	   这 5px，让文字位置与「左对齐文件列表」时几乎不变（只右移 4px） */
+	padding-inline-start: calc(var(--mdr-vt-row-pad-start, var(--size-4-6)) - 5px);
+	margin-inline-start: 0;
+}
+
+/* ── 标签页行（平铺，无目录层级） ── */
+
+/*
+ * 实时互换：拖动时被拖的行直接与邻居换位（DOM 重排），其余行由 FLIP 动画
+ * 滑动让位 —— 位移量写在 --mdr-vt-shift 上，过渡只在补间的那一帧开启
+ * （.mdr-vt-flipping），所以「瞬移到旧位置」不会也被动画。
+ */
+.mdr-vt-tab,
+.mdr-vt-group {
+	transform: translateY(var(--mdr-vt-shift, 0px));
+}
+.mdr-vt-flipping {
+	transition: transform 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.mdr-vt-tab {
+	/* 上下 2px 形成行间缝隙，左右 6px 让 pill 悬空于侧栏边缘 */
+	margin: 2px 6px;
+	/* 拖拽时不要顺手选中文字 */
+	user-select: none;
+}
+.mdr-vt-tab > .nav-file-title {
+	border-radius: 8px;
+	transition: background-color 0.1s ease-in-out, box-shadow 0.1s ease-in-out;
+}
+
+/*
+ * 选中态仿 Edge：浮起的白色卡片（深色主题下是比侧栏更亮的底色），
+ * 细描边 + 极轻投影，文字恢复常规色 + 半粗 —— 不再用主题的强调色文字。
+ * 主题的 `body:not(.is-grabbing) .tree-item-self.is-clickable:hover` 会在悬停时
+ * 盖上灰底，所以这里（含 :hover）用 !important：选中态在悬停时也应保持浮起。
+ */
+.mdr-vt-tab > .nav-file-title.is-active,
+.mdr-vt-tab > .nav-file-title.is-active:hover {
+	background-color: var(--background-primary) !important;
+	color: var(--text-normal) !important;
+	font-weight: 600;
+	box-shadow: 0 0 0 1px var(--background-modifier-border), 0 1px 2px rgba(0, 0, 0, 0.07);
+}
+/*
+ * 被拖的元素**整块留空**（不是半透明占位，也不隐藏盒子的命中）：
+ * 用 opacity: 0 只让内容不可见、盒子照旧参与布局与命中测试 ——
+ * 原位置就是一个空白槽（周围标签的位置已经说明了会落在哪里），
+ * 指针掠过这个空白槽时仍然算「在自己身上」，落点不会乱跳。
+ * 真正的「手里拿着的那一份」是下面的 .mdr-vt-drag-ghost。
+ */
+.mdr-vt-tab.is-dragging,
+.mdr-vt-group.is-dragging {
+	opacity: 0;
+}
+
+/*
+ * 跟随光标的悬浮副本：仿 Edge —— 被拿起来的标签变成一张浮起的卡片（与行严格左对齐、
+ * 不倾斜），带投影；pointer-events: none 保证不挡住命中测试。
+ */
+.mdr-vt-drag-ghost {
+	position: fixed;
+	top: 0;
+	left: 0;
+	/* 位移由 JS 写入的两个变量驱动：x 在拖拽开始时就固定（只允许纵向移动），
+	   y 每帧跟随光标 */
+	transform: translate3d(var(--mdr-vt-ghost-x, 0px), var(--mdr-vt-ghost-y, 0px), 0);
+	z-index: var(--layer-menu, 1000);
+	margin: 0 !important;
+	pointer-events: none;
+	border-radius: 8px;
+	background-color: var(--background-primary);
+	box-shadow:
+		0 0 0 1px var(--background-modifier-border),
+		0 8px 24px rgba(0, 0, 0, 0.22);
+	/* 不做旋转：倾斜会让包围盒整体偏移，卡片就与行对不齐了 */
+	opacity: 1;
+}
+/* 副本内部保持「白卡片」观感（原行可能是未选中的透明底） */
+.mdr-vt-drag-ghost > .nav-file-title,
+.mdr-vt-drag-ghost > .nav-file-title.is-active {
+	background-color: transparent !important;
+	box-shadow: none !important;
+}
+.mdr-vt-drag-ghost.is-group {
+	background-color: transparent;
+	box-shadow: none;
+}
+.mdr-vt-drag-ghost .mdr-vt-group-actions {
 	display: none;
 }
 
-/* 垂直标签页视图中不显示目录文件计数 */
-.mdr-vertical-tabs-view .mdr-dir-file-count {
+/* 拖拽中：列表内不选中文字，光标给出「抓取」暗示 */
+.mdr-vt-list.is-dragging,
+.mdr-vt-list.is-dragging .mdr-vt-tab,
+.mdr-vt-list.is-dragging .mdr-vt-group-header {
+	user-select: none;
+	cursor: grabbing;
+}
+
+/*
+ * 拖拽中：**别的标签不要出现悬停特效**（Edge 就是这样）。
+ * 主题的 `body:not(.is-grabbing) .tree-item-self.is-clickable:hover` 特异性高于普通规则，
+ * 所以这里用 !important 明确压掉底色与投影；group 胶囊的提亮本来就是我们的规则，直接覆盖。
+ */
+.mdr-vt-list.is-dragging .mdr-vt-tab > .nav-file-title:hover,
+.mdr-vt-list.is-dragging .mdr-vt-tab > .nav-file-title.is-active:hover {
+	background-color: transparent !important;
+	box-shadow: none !important;
+}
+.mdr-vt-list.is-dragging .mdr-vt-group-header:hover .mdr-vt-group-chip {
+	filter: none;
+}
+
+/* ── 自定义标签组（仿 Edge：标题胶囊 + 悬停动作 + 组内同色竖线） ── */
+
+/*
+ * 配色：<group data-color="teal"> 上定义 --mdr-vt-group-color，标题胶囊与
+ * 组内竖线共用。色值为 Edge 标签组的常见取色，主题可用同名变量覆盖。
+ */
+.mdr-vt-group {
+	--mdr-vt-group-color: #5f6368;
+	/* 上下留白：既是视觉分组，也是「拖到组外面（组前/组后）」的落点区域
+	   —— 这些空隙始终存在，不会因为拖拽而临时插入元素、把列表顶下去 */
+	margin-block: 8px;
+}
+.mdr-vt-group[data-color='blue'] {
+	--mdr-vt-group-color: #1a73e8;
+}
+.mdr-vt-group[data-color='teal'] {
+	--mdr-vt-group-color: #0f7b6c;
+}
+.mdr-vt-group[data-color='green'] {
+	--mdr-vt-group-color: #188038;
+}
+.mdr-vt-group[data-color='yellow'] {
+	--mdr-vt-group-color: #b06000;
+}
+.mdr-vt-group[data-color='orange'] {
+	--mdr-vt-group-color: #d1660f;
+}
+.mdr-vt-group[data-color='red'] {
+	--mdr-vt-group-color: #d93025;
+}
+.mdr-vt-group[data-color='pink'] {
+	--mdr-vt-group-color: #d01884;
+}
+.mdr-vt-group[data-color='purple'] {
+	--mdr-vt-group-color: #7e57c2;
+}
+.mdr-vt-group[data-color='grey'] {
+	--mdr-vt-group-color: #5f6368;
+}
+
+/* 标题行：胶囊 + 撑开的动作区 */
+.mdr-vt-group-header {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 2px 2px 6px;
+	/* 整行都是折叠/展开热区，但光标保持系统默认（不用手型指针） */
+	cursor: default;
+	border-radius: var(--radius-s);
+}
+.mdr-vt-group-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	max-width: calc(100% - 52px);
+	padding: 2px 10px 2px 6px;
+	border-radius: 6px;
+	background-color: var(--mdr-vt-group-color);
+	color: #fff;
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-medium, 500);
+	line-height: 1.6;
+	cursor: default;
+	user-select: none;
+}
+/* 悬停反馈放在整行上（热区是整行），胶囊只随行一起提亮 */
+.mdr-vt-group-header:hover .mdr-vt-group-chip {
+	filter: brightness(1.08);
+}
+.mdr-vt-group-chevron {
+	display: flex;
+	align-items: center;
+	flex-shrink: 0;
+}
+.mdr-vt-group-chevron svg {
+	width: 13px;
+	height: 13px;
+	stroke-width: 2.5;
+	color: #fff;
+}
+.mdr-vt-group-name {
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+/* 动作按钮：默认透明，悬停整行时出现（与 Edge 一致） */
+.mdr-vt-group-actions {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	margin-inline-start: auto;
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 0.12s ease-in-out;
+}
+.mdr-vt-group:hover .mdr-vt-group-actions,
+.mdr-vt-group:focus-within .mdr-vt-group-actions {
+	opacity: 1;
+	pointer-events: auto;
+}
+.mdr-vt-group-action {
+	--icon-size: 14px;
+	--icon-stroke: 2;
+	padding: 3px;
+	border-radius: var(--radius-s);
+	color: var(--text-muted);
+}
+.mdr-vt-group-action:hover {
+	background-color: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+
+/* 组内竖线：与胶囊同色，串起组内的标签页 */
+.mdr-vt-group-body {
+	/* 行本身已有 6px 外边距，这里只留色条与少量内缩，避免组内标签过度内切 */
+	margin-inline-start: 12px;
+	padding-inline-start: 2px;
+	border-inline-start: 3px solid var(--mdr-vt-group-color);
+	border-start-start-radius: 2px;
+}
+.mdr-vt-group.is-collapsed > .mdr-vt-group-body {
+	display: none;
+}
+/* 拖拽到折叠组里时临时展开（仅拖拽期间，不改用户的折叠状态），
+   否则组内的避让占位块看不见 */
+.mdr-vt-group.is-collapsed.is-drag-expanded > .mdr-vt-group-body {
+	display: block;
+}
+.mdr-vt-group-empty {
+	padding: 4px 8px 4px 6px;
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	font-style: italic;
+}
+
+/* 组编辑弹窗里的配色选择器 */
+.mdr-vt-color-picker {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-4-2);
+	align-items: center;
+}
+.mdr-vt-color-swatch {
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	cursor: pointer;
+	background-color: var(--mdr-vt-swatch, #5f6368);
+	box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+.mdr-vt-color-swatch[data-color='blue'] {
+	--mdr-vt-swatch: #1a73e8;
+}
+.mdr-vt-color-swatch[data-color='teal'] {
+	--mdr-vt-swatch: #0f7b6c;
+}
+.mdr-vt-color-swatch[data-color='green'] {
+	--mdr-vt-swatch: #188038;
+}
+.mdr-vt-color-swatch[data-color='yellow'] {
+	--mdr-vt-swatch: #b06000;
+}
+.mdr-vt-color-swatch[data-color='orange'] {
+	--mdr-vt-swatch: #d1660f;
+}
+.mdr-vt-color-swatch[data-color='red'] {
+	--mdr-vt-swatch: #d93025;
+}
+.mdr-vt-color-swatch[data-color='pink'] {
+	--mdr-vt-swatch: #d01884;
+}
+.mdr-vt-color-swatch[data-color='purple'] {
+	--mdr-vt-swatch: #7e57c2;
+}
+.mdr-vt-color-swatch[data-color='grey'] {
+	--mdr-vt-swatch: #5f6368;
+}
+.mdr-vt-color-swatch:hover {
+	transform: scale(1.12);
+}
+.mdr-vt-color-swatch.is-selected {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 2px;
+}
+
+/* ── 空状态 ── */
+
+/* 空状态提示（无打开标签页时） */
+.mdr-vt-empty {
+	flex: 1 1 auto;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 24px 12px;
+	color: var(--text-faint);
+	font-size: var(--font-ui-small);
+	text-align: center;
+}
+.mdr-vt-hidden {
 	display: none;
 }
 

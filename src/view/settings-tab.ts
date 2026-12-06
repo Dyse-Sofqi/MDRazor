@@ -41,6 +41,9 @@ export class MDRazorSettingTab extends PluginSettingTab {
 
 	/** 打字机模式开关与子设置项引用（命令一键切换后同步显示） */
 	private typewriterToggle?: import('obsidian').ToggleComponent;
+
+	/** 「隐藏顶栏标签页」开关组件（标题栏按钮切换后回写显示，见 syncHideTopTabBarFromSettings） */
+	private hideTopTabBarToggle?: import('obsidian').ToggleComponent;
 	private typewriterOpacitySetting?: Setting;
 	private typewriterTopPaddingSetting?: Setting;
 	private typewriterDeadZoneJumpSetting?: Setting;
@@ -778,45 +781,59 @@ export class MDRazorSettingTab extends PluginSettingTab {
 
 		new Setting(panel)
 			.setName(tr('垂直标签页', 'Vertical Tabs'))
-			.setDesc(tr('在文件列表中为已打开的文件显示关闭按钮，并提供标签页列表切换视图', 'Show a close button for open files in the file explorer and provide a vertical tab-list switch view.'))
+			.setDesc(
+				tr(
+					'在左侧边栏以独立标签页列出所有已打开的文件：标签页平铺，可拖拽调整顺序。右键空白处新建标签组；右键标签页可新建组（含该标签页）或加入已有组；标签组为仿 Edge 的彩色胶囊标题，可折叠、编辑名称与颜色、取消组合或删除组（连带关闭组内标签页）。命令「垂直标签页」可随时打开该标签页',
+					'Lists every open file as an independent tab in the left sidebar: tabs are flat and can be dragged to reorder. Right-click empty space to create a tab group, right-click a tab to create a group with it or add it to an existing group. Tab groups use an Edge-style colored chip that can be collapsed, renamed/recolored, ungrouped, or deleted together with its tabs. The "Vertical Tabs" command opens the tab at any time.',
+				),
+			)
 			.addToggle((toggle) =>
 				toggle
 					.setValue(this.plugin.settings.verticalTabsEnabled)
 					.onChange(async (value) => {
 						this.plugin.settings.verticalTabsEnabled = value;
-						this.plugin.verticalTabsManager?.refreshUI();
-						if (!value) {
-							this.plugin.verticalTabsManager?.toggleView();
-						}
 						await this.plugin.saveSettings();
+						this.plugin.verticalTabsManager?.refreshUI();
 					}),
 			);
 
-		// 垂直标签页开启时，是否显示文件列表工具栏中的「切换标签页视图」按钮
+		// 垂直标签页开启时，启动后是否自动在左侧边栏打开该标签页
 		new Setting(panel)
-			.setName(tr('展示/隐藏切换标签页视图按钮', 'Show/Hide the Toggle Tab View Button'))
-			.setDesc(tr('展示或隐藏文件列表工具栏中的「切换标签页视图」按钮（开启时显示，即默认状态；仅在「垂直标签页」开启时生效）', 'Show or hide the "Toggle Tab View" button in the file explorer toolbar (enabled = shown, the default; applies only when Vertical Tabs is enabled).'))
+			.setName(tr('启动时自动打开侧边栏标签页', 'Auto-open the Sidebar Tab at Startup'))
+			.setDesc(
+				tr(
+					'开启后，若左侧边栏中没有「垂直标签页」标签页，启动时自动打开；关闭后仅在手动打开（命令面板命令、标签页图标）时显示。仅在「垂直标签页」开启时生效',
+					'When enabled, the Vertical Tabs sidebar tab is opened at startup if it is not already in the sidebar; when disabled it only appears when opened manually (command palette or tab icon). Applies only while Vertical Tabs is enabled.',
+				),
+			)
 			.addToggle((toggle) =>
 				toggle
-					.setValue(this.plugin.settings.verticalTabsToggleButtonEnabled)
+					.setValue(this.plugin.settings.verticalTabsAutoOpen)
 					.onChange(async (value) => {
-						this.plugin.settings.verticalTabsToggleButtonEnabled = value;
-						this.plugin.verticalTabsManager?.refreshUI();
+						this.plugin.settings.verticalTabsAutoOpen = value;
 						await this.plugin.saveSettings();
+						this.plugin.verticalTabsManager?.refreshUI();
 					}),
 			);
 
+		// 与「垂直标签页」解耦：不论是否开启垂直标签页，都可以隐藏顶栏横向标签条
 		new Setting(panel)
-			.setName(tr('目录展开关联标签页', 'Expand Folders with Open Tabs'))
-			.setDesc(tr('开启后，从垂直标签页视图切换回文件列表时，仅展开包含标签页的文件夹；关闭后，切换时将恢复文件列表原来的展开结构', 'When enabled, switching back from the vertical tab view to the file list expands only folders that contain open tabs; when disabled, the original folder expansion is restored.'))
-			.addToggle((toggle) =>
+			.setName(tr('隐藏顶栏标签页', 'Hide the Top Tab Bar'))
+			.setDesc(
+				tr(
+					'只隐藏横向标签条本身：顶栏仍保留（可拖动窗口、右侧边栏伸缩按钮仍在，文件标题栏与面包屑不变）。也可用内置标题栏里阅读/编辑按钮左侧的图标按钮快速切换',
+					'Hides only the horizontal tab strip: the top bar itself stays (still draggable to move the window, the right sidebar toggle remains, and the file header and breadcrumbs are untouched). Can also be toggled from the icon button left of the reading/editing button in the view header.',
+				),
+			)
+			.addToggle((toggle) => {
+				this.hideTopTabBarToggle = toggle;
 				toggle
-					.setValue(this.plugin.settings.tabExpansionAssociatedFolders)
+					.setValue(this.plugin.settings.hideTopTabBar)
 					.onChange(async (value) => {
-						this.plugin.settings.tabExpansionAssociatedFolders = value;
+						this.plugin.settings.hideTopTabBar = value;
 						await this.plugin.saveSettings();
-					}),
-			);
+					});
+			});
 
 		new Setting(panel)
 			.setName(tr('打字机模式', 'Typewriter Mode'))
@@ -1213,6 +1230,14 @@ export class MDRazorSettingTab extends PluginSettingTab {
 	syncFirstLineIndentFromSettings(): void {
 		this.firstLineIndentToggle?.setValue(this.plugin.settings.firstLineIndentEnabled);
 		this.applyFirstLineIndentChildVisibility();
+	}
+
+	/**
+	 * 把设置值回写到「隐藏顶栏标签页」开关上。
+	 * 标题栏按钮切换设置时，设置面板若正开着，UI 需要跟着变。
+	 */
+	syncHideTopTabBarFromSettings(): void {
+		this.hideTopTabBarToggle?.setValue(this.plugin.settings.hideTopTabBar);
 	}
 
 	/**

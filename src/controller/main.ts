@@ -38,7 +38,10 @@ import { registerTabEnhancer } from './tab-enhancer/tab-enhancer';
 import { registerLinkOpener } from './tab-enhancer/link-opener';
 import { registerBookmarkOpener } from './tab-enhancer/bookmark-opener';
 import { registerVerticalTabs } from './tab-enhancer/vertical-tabs';
+import type { VerticalTabsManager } from './tab-enhancer/vertical-tabs';
 import { registerPositionPersistence } from './tab-enhancer/position-persistence';
+import { applyHideTopTabBar } from './tab-enhancer/hide-tab-bar';
+import { registerViewHeaderToggle, type ViewHeaderToggleManager } from './general/view-header-toggle';
 import { registerOrphanImageCleaner } from './orphan-image-cleaner/orphan-image-cleaner';
 import { registerRibbonManager } from './ribbon-manager/ribbon-manager';
 import type { RibbonManager } from './ribbon-manager/ribbon-manager';
@@ -109,8 +112,11 @@ export default class MDRazorPlugin extends Plugin {
 	/** 目录文件计数强制刷新 */
 	dirFileCountRefresher!: { forceRefresh: () => void };
 
-	/** 垂直标签页管理（命令调用） */
-	verticalTabsManager!: { toggleView: () => void; refreshUI: () => void };
+	/** 垂直标签页管理（命令 / 设置面板调用） */
+	verticalTabsManager!: VerticalTabsManager;
+
+	/** 视图标题栏里的「隐藏 / 显示顶栏标签页」按钮管理器 */
+	viewHeaderToggle?: ViewHeaderToggleManager;
 
 	/** 懒加载管理（controller/lazy-load/，设置标签页与生命周期调用） */
 	lazyLoadManager!: LazyLoadControl;
@@ -160,6 +166,12 @@ export default class MDRazorPlugin extends Plugin {
 
 		// 注册侧边栏伸缩（注册 Obsidian 命令 + 状态栏按钮控制）
 		this.sidebarToggle = registerSidebarToggle(this);
+
+		// 内置标题栏里的「隐藏 / 显示顶栏标签页」按钮（与设置项双向同步）
+		this.viewHeaderToggle = registerViewHeaderToggle(this, {
+			isHidden: () => this.settings.hideTopTabBar,
+			toggle: () => void this.toggleHideTopTabBar(),
+		});
 
 		// 注册格式隐藏启闭（注册 Obsidian 命令 + 状态栏按钮控制）
 		this.formatToggle = registerFormatToggle(this, this.settings, async () => {
@@ -268,18 +280,23 @@ export default class MDRazorPlugin extends Plugin {
 		registerLinkOpener(this, () => this.settings.tabEnhancerOpenLink);
 		// 注册书签打开增强（书签文件 → 已有标签页则跳转）
 		registerBookmarkOpener(this, () => this.settings.tabEnhancerOpenBookmark);
-		// 注册垂直标签页（文件列表关闭按钮 + 标签页列表视图）
-		this.verticalTabsManager = registerVerticalTabs(
-			this,
-			() => this.settings.verticalTabsEnabled,
-			() => this.settings.verticalTabsToggleButtonEnabled,
-			() => this.settings.verticalTabsViewActive,
-			(active: boolean) => {
-				this.settings.verticalTabsViewActive = active;
-				void this.saveSettings();
+		// 注册垂直标签页（独立的左侧边栏视图：标签页平铺 + 自定义标签组 + 拖拽排序）
+		this.verticalTabsManager = registerVerticalTabs(this, {
+			enabled: () => this.settings.verticalTabsEnabled,
+			autoOpen: () => this.settings.verticalTabsAutoOpen,
+			getLayout: () => ({
+				layout: this.settings.verticalTabLayout,
+				groups: this.settings.verticalTabGroups,
+			}),
+			setLayout: (layout) => {
+				this.settings.verticalTabLayout = layout.layout;
+				this.settings.verticalTabGroups = layout.groups;
 			},
-			() => this.settings.tabExpansionAssociatedFolders,
-		);
+			// 拖拽/归组属于高频布局改动：只落盘，不重绘编辑器
+			persist: () => {
+				void this.saveSettings({ quiet: true });
+			},
+		});
 		// 注册 MD 文档光标和滚轴位置持久化（先载入缓存再注册，避免重启后缓存被清空）
 		await registerPositionPersistence(this, () => this.settings.positionPersistenceEnabled);
 
@@ -310,15 +327,16 @@ export default class MDRazorPlugin extends Plugin {
 			}),
 		);
 
-		// 注册切换标签页视图命令（verticalTabsEnabled 开启时可绑定快捷键）
+		// 注册「垂直标签页」命令：打开 / 前置左侧边栏的标签页视图
+		// （命令 ID 保留旧值，已发布 ID 不改名；仅名称与图标随功能形态更新）
 		this.addCommand({
 			id: 'toggle-vertical-tabs-view',
-			name: tr('切换标签页视图', 'Toggle Vertical Tabs View'),
-			icon: 'arrow-left-right',
+			name: tr('垂直标签页', 'Vertical Tabs'),
+			icon: 'folder-open',
 			checkCallback: (checking: boolean) => {
 				if (!this.settings.verticalTabsEnabled) return false;
 				if (!checking) {
-					this.verticalTabsManager.toggleView();
+					void this.verticalTabsManager.openView();
 				}
 				return true;
 			},
@@ -373,6 +391,10 @@ export default class MDRazorPlugin extends Plugin {
 		removeFirstLineIndentClass(this.app);
 		// 移除「首行缩进」在阅读视图里补的占位元素并断开观察器（JS 添加，需手动清理）
 		removeFirstLineIndentReading();
+		// 移除「隐藏顶栏标签页」的 body 开关类（JS 添加，需手动清理）
+		applyHideTopTabBar(this.app, false);
+		// 摘掉注入到各视图标题栏里的按钮（视图本身不会被销毁，需要自己清理）
+		this.viewHeaderToggle?.destroy();
 	}
 
 	/**
@@ -390,9 +412,25 @@ export default class MDRazorPlugin extends Plugin {
 	 *
 	 * options.forceMirror：跳过镜像节流立即写镜像。「清理本地持久化数据」等
 	 * 重置场景必须使用，防止旧设置残留在镜像中被下次加载补洞复活。
+	 *
+	 * options.quiet：只落盘、不做任何「生效」动作（syncConfig / 重绘编辑器 /
+	 * 目录计数刷新）。垂直标签页的拖拽排序、归组等高频布局改动走这条路径。
 	 */
-	async saveSettings(options?: { forceMirror?: boolean }) {
+	/**
+	 * 切换「隐藏顶栏标签页」（标题栏按钮与设置项共用）。
+	 *
+	 * 只改设置 + 落盘：`saveSettings()` 会走 `syncConfig()` → `applyRuntimeClasses()`，
+	 * 运行态（body 开关类）与标题栏按钮的按下态都会跟着刷新。
+	 */
+	async toggleHideTopTabBar(): Promise<void> {
+		this.settings.hideTopTabBar = !this.settings.hideTopTabBar;
+		await this.saveSettings();
+		this.settingTab?.syncHideTopTabBarFromSettings();
+	}
+
+	async saveSettings(options?: { forceMirror?: boolean; quiet?: boolean }) {
 		await savePluginSettings(this, this.settings, options);
+		if (options?.quiet) return;
 		// 落盘之后的「生效」链路必须逐段隔离：任一模块抛错都不能掐断后面几步
 		// ——否则表现为「设置已保存，但插件没反应，重启才生效」，且没有任何报错。
 		this.syncConfig();
@@ -424,6 +462,14 @@ export default class MDRazorPlugin extends Plugin {
 			// 阅读视图的逐行缩进是 DOM 后处理（非严格换行下 <br> 拿不到 text-indent）：
 			// 同一处统一调用，保证开关 / 宽度 / 严格换行变化后即时补或摘占位元素
 			['首行缩进（阅读视图）', () => applyFirstLineIndentReading()],
+			// 顶栏标签页：与垂直标签页解耦，独立开关；同时同步标题栏按钮的按下态
+			[
+				'隐藏顶栏标签页',
+				() => {
+					applyHideTopTabBar(this.app, this.settings.hideTopTabBar);
+					this.viewHeaderToggle?.refresh();
+				},
+			],
 		];
 		for (const [name, run] of steps) {
 			try {

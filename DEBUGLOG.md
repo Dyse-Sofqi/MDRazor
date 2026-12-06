@@ -4,6 +4,293 @@
 
 ---
 
+## 2.8.2 (2026-12-05 ~ 2026-12-06)
+
+### 垂直标签页从「文件列表」剥离为独立的左侧边栏标签页
+
+**需求：** 垂直标签页原先寄生在核心插件「文件列表」里（工具栏切换按钮 + 标题关闭按钮 + 用 CSS 隐藏真实列表再塞一棵自定义树）。要求改为独立显示在左侧边栏的标签页，图标 `arrow-left-right` → `folder-open`，「切换标签页视图」命令改名「垂直标签页」。
+
+**为何要剥离：** 旧实现有四类结构性代价 —— ① 依赖 `getLeavesOfType('file-explorer')[0]` 的 DOM 结构与 `nav-buttons-container`，核心插件改版即碎；② 用 `display:none` 藏真列表，与虚拟滚动的高度计算打架（2.7.x「列表很长时显示空白」）；③ 捕获阶段委派挂在 `containerEl.parentElement` 上，与目录聚焦/目录计数/空白区域展开互相抢事件；④ 进出视图要同步文件列表的折叠状态（`setCollapsed` 全量遍历），状态一多就出回归（2.6.x 反复修「切回来全部展开」）。独立成视图后这四类问题都不存在。
+
+**方案：** `plugin.registerView(VERTICAL_TABS_VIEW_TYPE, …)` 注册 `ItemView`（类型 ID `md-razor-vertical-tabs`，布局持久化靠它，发布后不可改）；`getIcon()` 返回 `folder-open`，侧边栏标签页图标即来自这里。打开路径用 `getLeftLeaf(false)` —— 语义是「在左侧边栏新建一个叶子」，即新增一个标签页，不会顶掉原来的「文件列表」；已有本类型叶子则只前置。`revealLeaf` 自 1.7.2 才有（minAppVersion 仍 1.6.6），故 `typeof` 守卫，低版本退回 `setActiveLeaf`。
+
+**分层：** `vertical-tabs-data.ts` 只做数据（打开集合 / 布局归一 / 归组 / 移动 / 关闭与跳转），`vertical-tabs-view.ts` 只做视图（渲染、右键菜单、交互、滚动锚点、事件订阅），`vertical-tabs-drag.ts` 只做拖拽命中测试与落点提示，`vertical-tabs-group-modal.ts` 只做组重命名，`vertical-tabs.ts` 只做注册与开关（视图开关、启动自动打开、关闭功能时 `detachLeavesOfType`）。旧的 `registerVerticalTabs(plugin, enabled, showToggle, isViewActive, setViewActive, foldersSyncedOnExit)` 六个参数全部作废，改为 options 对象（enabled / autoOpen / getLayout / setLayout / persist），视图通过 `VerticalTabsHost` 拿布局而不再反向依赖 `Plugin`。
+
+**保留 2.8.0 的两条不变式：** ① 交互委派在持久的 `.mdr-vt-root` 上，重建只 `listEl.empty()` 换内部节点，根容器与监听器永不重挂；② `openPathsKey()` 不变时只更新 `.is-active` 不碰 DOM；③ 指针按住期间（`pointerdown` 到 `pointerup`）的重建挂起、抬起后补跑。视图形态变了，但「mousedown 与 mouseup 之间换掉被点节点会丢 click」这条浏览器语义没变。
+
+**设置项清理：** `verticalTabsViewActive`（旧视图挂在文件列表里时的激活态，现在由侧边栏标签页本身的有无表示）、`verticalTabsToggleButtonEnabled`（工具栏按钮已移除）、`tabExpansionAssociatedFolders`（旧视图切换时同步折叠状态的行为已不存在）三个字段删除；新增 `verticalTabsAutoOpen`。`settings-storage.ts` 在合并默认值前 `delete raw[legacyKey]`，否则 `Object.assign({}, DEFAULT_SETTINGS, raw)` 会把死键原样带回来，再被镜像复制。
+
+**样式：** 旧规则 `.mdr-vertical-tabs-view .nav-files-container:not(.mdr-vt-custom-list) { display:none }`、`.mdr-vt-custom-list`、`.mdr-vertical-tabs-view .mdr-dir-file-count` 全部删除；新视图用 `.mdr-vt-root`（flex column、100% 高）+ `.mdr-vt-list`（自己滚动，`padding: 4px 8px 24px`）。另加 `.workspace-leaf-content[data-type="md-razor-vertical-tabs"] .view-content { padding:0; overflow:hidden }` 去掉通用视图内边距，否则列表会多一圈留白且出现双滚动条。
+
+### 标签页平铺 + 自定义标签组（同日追加）
+
+**需求修正：** 第一版仍按文件目录层级展示。要求改为纯标签页堆叠，目录层级换成「自定义标签组」：单层、不可嵌套；右键空白新建组；右键标签页新建组或加入已有组；拖拽调整顺序；右键组可取消组合或删除组合（连带注销组内标签页）。
+
+**数据模型：** `settings.verticalTabGroups: { id, name, paths[], collapsed }[]` + `settings.verticalTabOrder: string[]`。组按数组顺序展示，组内顺序即 `paths`；未分组顺序即 `order`。**约定**：`order` 只装未分组、仍打开的文件 —— 于是「渲染顺序」「拖拽下标」「持久化」三处读同一个数组，不必各自再过滤一遍。
+
+**归一（normalizeLayout）：** 每次渲染前就地整理：组内只保留仍打开、且未被前面组占用的路径（同一路径只留第一个组）；`order` 按「原顺序 → 标签栏顺序 → 集合兜底」补齐缺失项。归一发生改动就静默落盘。这样脏数据、旧版本残留、外部改文件都不会让视图进入非法状态。
+
+**拖拽：** 用原生 HTML5 拖放（`draggable` + dragstart/dragover/drop/dragend），不用指针模拟。三条要点：① 拖拽过程**不改 DOM**（`runRender` 在 `drag.dragging` 时挂起），否则被拖节点会在拖动中被换掉、drop 直接失效；② 落点下标是「移动前」的容器下标，同容器内后移要减一（移动前列表含被拖项自身），`moveTab` 里统一处理；③ HTML5 拖拽期间浏览器**不派发 pointerup**，`pointerdown` 设的按住锁会永久卡住，故 dragstart/dragend 里手动解锁并补跑被推迟的重建。
+
+**持久化：** 拖拽/归组是高频操作，不能走完整 `saveSettings`（会 `syncConfig` + 重绘所有编辑器 + 刷新目录计数）。给 `saveSettings` 加 `quiet` 选项：只写设置文件与镜像，其余全部跳过；视图侧 250ms 防抖合并连续改动。载入时 `settings-storage` 的 `sanitizeVerticalTabLayout` 先做结构净化（组 ID 唯一、成员去重、非字符串丢弃、同一路径只留在一个组），视图侧只处理「是否仍打开」。
+
+**菜单：** 右键菜单分三种（空白 / 标签页 / 标签组）。标签页菜单先 `trigger('file-menu', …, 'file-explorer')` 挂原生项、再加分隔线与归组项，保持「打开、在新标签页打开、在文件列表中显示」等原生入口不变。这些 typings 里的 `MenuItem` 没有 `setSubmenu()`，所以「添加到标签组」不做二级菜单，而是按组逐个平铺成 `添加到「组名」`，当前所在组用 `setChecked(true)` 标记。
+
+**避坑（追加）：**
+- `order` 一旦允许「含已关闭文件」，渲染时就得多处过滤，且拖拽下标与数组下标会对不上；宁可每次归一都剔除，也别留下「幽灵顺序」。
+- 同容器拖拽的 off-by-one 只会在「往后拖」时暴露，往前拖刚好正确；必须用「移动前的下标」做减一修正，别用移动后的。
+- HTML5 拖拽会吞掉 pointerup，任何依赖 pointerup 解锁/刷新的逻辑都要在 dragstart / dragend 各补一次。
+- 折叠状态放进组对象，而不是视图内存：重建后视觉状态不能丢。
+- 删除组要先 `renderNow` 再 `closeTabs`：反过来会在 detach 的 layout-change 回调里先渲染一版「组已删但路径还在 order」的中间态。
+
+### 标签文字比文件列表「右出一截」（用户报告）
+
+**现象：** 同样一个文件，在文件列表里标题靠左，在垂直标签页里却右移一截，两侧的视觉起点对不上。
+
+**定位方法（可复用）：** 临时在视图里把 `getComputedStyle` 的祖先链（padding/margin/textAlign/display + 矩形）以及「命中的样式表规则」（遍历 `document.styleSheets`，用 `el.matches(rule.selectorText)` 过滤出涉及 padding/margin 的 `CSSStyleRule`）写成 JSON 落到 `.obsidian/mdr-vt-debug.json`，借 hot-reload 自动重载后读取。**注意**：`onOpen` 时视图可能还没挂进文档，此时 `getBoundingClientRect()` 全 0、`getComputedStyle` 返回空串 —— 要等宽度非 0 再采。
+
+**根因：** 主题/片段的导航紧凑化是**按视图类型限定**的：`.workspace-leaf-content[data-type="file-explorer"] .nav-file-title { padding: 3px 0 3px 8px }`，容器侧是 `.nav-files-container { padding: 1px }`。外挂视图的 `data-type` 是插件自己的视图类型，这些选择器永远命不中，于是行退回 `.tree-item-self { padding: var(--nav-item-padding) }` 的默认左内边距 24px；两边真实计算值差 12–16px，视觉上就是「没左对齐」。本次还叠加了一个自己挖的坑：`.mdr-vt-list` 早先写了 `padding: 4px 8px 24px`，把容器那 1px 直接盖成 8px（覆写而非叠加）。
+
+**修复：** 不抄数字，改为**读文件列表的实际计算值**：`syncNavMetrics()` 取 `.nav-files-container` 与 `.nav-file-title` 的 `paddingLeft/Right`、`marginLeft`，写到 `.mdr-vt-root` 的 CSS 变量（`--mdr-vt-list-pad-start/end`、`--mdr-vt-row-pad-start`、`--mdr-vt-row-margin-start`），行样式由变量取值；`css-change`（换主题、改片段）时重算；`onOpen` 里**先 sync 再首帧 render**，避免第一帧按默认 24px 画一次再跳。文件列表被禁用/未创建时变量缺失，退回 `--size-4-3` / `--size-4-6` 的 Obsidian 默认值。
+
+**避坑（样式对齐）：**
+- 不要按截图猜像素：同一张截图里 DPR 2、缩放、侧栏宽度都会让比例失真，只有 `getComputedStyle` 是可信来源。
+- `.nav-files-container` 类只用来继承语境（主题按该类写的规则对行生效），**绝不**再给它写 `padding` 简写，否则会把主题的收紧值盖掉。
+- 被隐藏的叶子（用户切到别的标签页）`getBoundingClientRect()` 为 0，但 `getComputedStyle` 仍返回级联后的值 —— 对齐只需要后者，因此可以随时读取。
+- 组内缩进最终改成「色条 + 缩进」的自有排版（见下一条），不再套文件列表的 children 缩进变量。
+
+### 标签组改成 Edge 样式（用户要求）
+
+**需求：** 标签组模仿 Edge 标签组：彩色胶囊标题（折叠箭头 + 组名），悬停出现动作图标，组内标签由同色竖线串起。
+
+**结构：** `.mdr-vt-group[data-color]` > `.mdr-vt-group-header`（`.mdr-vt-group-chip` + `.mdr-vt-group-actions`）+ `.mdr-vt-group-body`（左侧 `border-inline-start: 3px solid var(--mdr-vt-group-color)` 当色条）。点胶囊折叠/展开；`+` 打开「未分组标签页」菜单，点一项即加入本组；`✎` 打开编辑弹层（名称 + 色板），替代原来的「重命名」菜单项。
+
+**配色：** `VerticalTabGroup.color` 存调色板键（blue/teal/green/yellow/orange/red/pink/purple/grey），色值写在 styles.css 的 `[data-color]` 规则里映射到 `--mdr-vt-group-color`。**不写内联色值**：同一变量同时给胶囊底、色条、弹层色块用，主题还能覆盖同名变量。新建组自动取当前用得最少的颜色（`suggestGroupColor`），旧数据缺该字段时在 `sanitizeVerticalTabLayout` 按组序回填。
+
+**避坑：**
+- 组头**不能**再沿用 `.tree-item-self.nav-folder-title`：主题对导航行有 hover 底色、左内边距、`margin-inline-start: -4px` 等收紧规则，胶囊会被挤歪、还会出现两层悬停底色。改成自有 flex 头，并把 `.mdr-vt-group-header` 从「行内边距跟随文件列表」的变量规则里摘出去。
+- 动作按钮默认 `opacity: 0` 时**仍然可点**，必须同时 `pointer-events: none`，悬停整组再 `pointer-events: auto`，否则会在胶囊右侧误触到看不见的按钮。
+- 胶囊要 `max-width: calc(100% - 52px)` 给动作区留位，长组名靠 ellipsis 截断；否则组名一长就把 `+`/`✎` 顶出可视区。
+- `MenuItem` 没有 `setSubmenu()`：「+」不做二级菜单，直接把 `layout.order`（未分组且仍打开）平铺成菜单项；空集合时放一条 `setDisabled(true)` 的提示项，避免弹出空白菜单。
+- 编辑弹层里的色块用 `data-color` + CSS 上色，别用 `style.background` 内联赋值（主题切换/深色模式下更好维护）。
+- 折叠热区**不是胶囊、而是整行**：胶囊只是视觉元素，事件判断挂在 `.mdr-vt-group-header` 上；动作区（含 `+`/`✎` 之间的空隙）要单独 `return` 拦截，否则点空档会误折叠。
+- 光标保持 `cursor: default`。Obsidian 的导航行、标签页都是默认箭头，只有真正的链接/按钮才用 `pointer`；胶囊是「可点但不显式提示」的整行热区，用手型反而与原生观感不一致（用户明确要求改默认）。
+
+### 标签组与标签页改为同级（用户报告「拖不到组后面」）
+
+**现象/诉求：** 未分组标签页拖到组附近时只能落进组里，无法排到组的后面；标签组应和标签页是同级的顶层节点，可以互相排序。
+
+**根因（数据结构）：** 旧模型是「两个平行数组」——`order` 存未分组标签页、`groups` 存组，渲染时先铺 `order` 再铺 `groups`。顶层根本没有「组与标签页交错」的表达能力，落点解析也只会返回「第几个组 / 第几个标签页」，于是组块（标题+组体）整片区域都被当成「组内」。
+
+**新模型：** 顶层改成一条统一顺序 `layout.layout: ({type:'tab',path} | {type:'group',id})[]`；`groups` 退化为定义表（名称/配色/成员/折叠）。渲染按条目走；`normalizeLayout` 负责剔除失效条目、补齐缺失组与未分组标签页。
+
+**落点语义：**
+> ⚠️ 下面这套基于 `.mdr-vt-gap` 占位元素 + 原生 HTML5 拖放的实现**已废弃**（占位元素会让拖动时整列位移、`dragstart` 又不可靠），现行做法见后文「拖拽改为指针实现」。数据模型与落点语义（标签组与标签页同级、可落到组外）沿用不变。
+- 标签行（顶层）→ `{kind:'top', index}`（与组同级，插在前后）；
+- 标签行（组内）→ `{kind:'group', groupId, index}`；
+- 组标题 / 组体空白 → 落进组内末尾（原有行为）；
+- **组后插槽 `.mdr-vt-gap`** → `{kind:'top', index}`。插槽是拖拽期间（`dragstart` 后）临时插在每个组后面的 12px 条，带虚线提示；拖拽结束即移除，未拖拽时不存在、不占位；
+- 拖**组标题**（`draggable` 放在 header 上，动作按钮除外）→ 按落点块的上下半决定插在该块前/后，走 `moveGroup`。
+
+**避坑：**
+- 插槽必须在 `dragstart` 时插入、`dragend` 时移除：常驻会给列表增加无意义留白，且改动 DOM 会让拖拽中途的 `dragover` 目标抖动。
+- 插槽的 `data-top-index` 要在插入时算好（当时顶层块的数量），不要拖拽中现算 —— 插槽自己也是子节点，现算容易把空档算进去。
+- 让组标题 `draggable` 后，动作按钮（`+`/`✎`）要显式排除，否则点按钮可能变成拖拽；简单点击仍走 `click`，不影响折叠。
+- 拖组时落到另一个组的「组内标签行」上不能按组内落点处理，要按**整块的中线**换算成顶层下标，否则会把组塞进组里（模型上不允许嵌套）。
+- 数据迁移：旧数据只有 `verticalTabOrder`（未分组顺序）。载入时若新字段为空，就按「旧顺序生成 tab 条目 + 定义表顺序追加 group 条目」迁移并删除死字段；否则用户升级后所有组会「消失」在顶层顺序之外。
+- 顶层的 `layout` 是权威顺序：`normalizeLayout` 只能**追加**缺失项，不能因为「先组后标签」的旧习惯重排已有条目，否则用户拖出来的交错顺序每次刷新都被抹平。
+
+### 拖拽改为指针实现（用户报告「按下就拖经常没反应」「拖起来整列往下跳」）
+
+**现象：** ① 在标签页上按下后立刻拖动，经常什么都没发生（没有拖动、也没有点击）；② 一旦拖起来，组与标签页之间冒出一条分界线，后面的队列整体下移，观感上结构在跳。
+
+**根因：**
+- ① 旧实现用原生 HTML5 拖放（`draggable` + `dragstart`）。Chromium 要先判定「拖拽已开始」才派发 `dragstart`，按下即拖、或按下时列表刚好有事件在排队（焦点切换等）时，这一次 `dragstart` 会被吞掉；而拖拽期间浏览器不派发 `pointerup`，整套状态机还得手动兜。表现就是「没反应」。
+- ② 为了表达「落到组的**外面**」，旧实现在拖拽开始时往每个组后面插入一个 12px 的 `.mdr-vt-gap` 占位元素。插元素=改布局，拖起来的瞬间整列被顶下去 12px×组数，而落点线又在这些插槽上切换，于是看起来一直在抖。
+
+**修复（`view/vertical-tabs-drag.ts` 重写）：**
+- 改 Pointer Events：`pointerdown` 只记录「候选源 + 起点」，`pointermove` 位移超过 `DRAG_THRESHOLD (4px)` 才进入拖拽；不需要任何浏览器「拖拽开始」判定，按下即拖一定生效。左键限定、`pointerType === 'touch'` 直接跳过（触屏留给滚动）。
+- 落点提示改为列表里的**一个绝对定位元素** `.mdr-vt-drop-line`（`position:absolute` + `pointer-events:none`），只改 `top`，不参与布局 → 拖动全程零位移。落进组内 / 列表末尾仍用 `.mdr-vt-drop-into` 描边（`inset box-shadow`，同样不改布局）。
+  > 注：这条「落点线 + 描边」方案随后被**悬浮副本 + 避让占位块**取代（用户嫌描边让整块边框变色），见后文「拖拽观感改为 Edge 式」。
+- 「落到组外面」不再靠占位元素，而是靠**始终存在**的块间空隙：`.mdr-vt-group { margin-block: 8px }`（原本只有 `margin-top`，这里补了底部，也顺带更像 Edge 的分组间隔）。命中测试遇到「列表空白」时用 `nearestTopIndex(y)`（第一个中点在指针下方的块的下标）换算成顶层插入位置 —— 组与下一个块之间的 8px、以及列表末尾都能落，语义与之前的插槽等价。
+- 拖拽尾随的 `click` 要吞掉：只要真的进入过拖拽态就置 `clickSuppressed`，视图的 `handleActivate` 开头 `consumeClickSuppression()` 直接返回。否则「拖回原处」会顺手把组折叠 / 把标签切走，看起来又像拖拽没生效。
+- 命中测试用 `elementFromPoint` + `resolveDrop(el, y)`；指针还在被拖块自身内部（`dragEl.contains(el)`）时返回空落点，松手即原地不动。
+
+**避坑：**
+- 不要给行/组标题保留 `draggable="true"`：原生拖放会和指针拖拽抢手势，`dragstart` 一触发 `pointermove` 就断了。两个都要删干净。
+- 指针拖拽期间浏览器**会**正常派发 `pointerup`（这点和原生 DnD 相反），所以 `pointerInFlight` 不再需要手动解锁；但仍要保留「拖拽期间不重建」的判断（`runRender` 里的 `drag.dragging`），否则重建会把被拖节点换掉。
+- 边缘自动滚动要用 rAF 循环而不是只在 `pointermove` 里算：指针停在边缘不动时也需要继续滚，滚完还要用最后的坐标重算落点。
+- 列表容器要有 `position: relative`，落点线的 `top` 必须加 `scrollTop`（绝对定位子元素在滚动容器里属于内容坐标系）。
+- 行上补 `user-select: none`（`.mdr-vt-tab`）：否则按下拖拽会先开始选文字，观感像卡住。
+
+### 拖拽观感改为 Edge 式：悬浮副本 + 避让占位（用户要求）
+
+> ⚠️ 本节的「虚线占位块」做法**已被推翻**：Edge 拖拽时并不预留占位框，而是越过中线就**实时互换**，且只允许纵向移动。现行做法见下一节。
+
+**诉求：** ① 拖到顶部 / 底部时整块视图边框变色，不喜欢；② 要像 Edge —— 被拖的标签跟着光标悬浮移动，途经的标签页 / 标签组有避让效果。
+
+**去掉「整块边框变色」：** 那是上一版给列表 / 组体加的 `.mdr-vt-drop-into { box-shadow: inset 0 0 0 2px accent }`（落到空白处时把整个滚动区框成强调色）。现在**完全不再用描边**，落点只靠占位块表达，该 class 与其样式一并删除。
+
+**悬浮副本：** 拖拽开始时把被拖元素克隆到 `document.body`：标签页复制整行、标签组只复制标题胶囊（整组克隆太重）。`.mdr-vt-drag-ghost` 用 `position: fixed` + `transform: translate(...)` 每帧跟手，`pointer-events: none` 保证不挡命中测试；宽度按原元素 `getBoundingClientRect().width` 内联（克隆节点 auto 宽会塌成内容宽）；`rotate: -0.8deg` 是**独立 CSS 属性**，不会和每帧覆写的 `transform` 打架（写进 transform 会被覆盖掉）。克隆体要摘掉 `is-active`（否则选中态的内描边跟着跑）。
+
+**避让占位：** `.mdr-vt-drop-placeholder` 与所拖元素等高、虚线描边、`pointer-events: none`，插在落点位置；后面的块自动让位。它**不属于** `.mdr-vt-tab` / `.mdr-vt-group`，所以 `topBlocks()` / `tabRows()` 的下标计算不会把它算进去。位置没变就不动 DOM（`placeholderPos` 比对 parent + before），避免每帧重排。
+
+**折叠组：** 拖进折叠组时临时加 `is-drag-expanded` 让组体显示（否则占位块藏在 `display:none` 里），拖拽结束统一移除，不改用户的折叠状态。
+
+**为什么这次可以插占位块（上次插槽却被嫌弃）：** 上次是给**每个**组都插 12px 固定插槽，拖起来瞬间整列被顶下去、位置还随落点跳；现在是**单个**、与所拖元素等高、插在真实落点上的占位块 —— 位移是「让位」，不是「抖动」。再加上落点判定有天然的迟滞（占位块插在指针上方会把后面的块推下去，指针相对该块的位置只会更「靠前」，不会来回翻），实测不会闪。
+
+**验证方式：** 用 esbuild 单独打包 `vertical-tabs-drag.ts`，配一个复刻 DOM 的静态页 + Edge 无头截图，跑了三个场景（拖进组内 / 拖整组到列表末尾 / 拖到列表最上方）确认：悬浮卡片、等高虚线占位、原行淡化、四周无任何变色边框。临时目录用完即删。
+
+### 再修正：去掉占位块，改「实时互换」+ 纵向锁定（用户指出与 Edge 不符）
+
+**用户反馈：** Edge 拖拽标签页时**不会预留虚线框**，而是拖到一定高度时上下标签直接**互换位置**；同时**左右方向被限制**，不能横向移动。
+
+**为什么不能保留占位块：** 占位块本质是「一个额外的空槽」，插入后列表高度 +1 行，再怎么动画也不是 Edge 的观感；Edge 的重排是「谁和谁换位」，槽位数量始终不变。
+
+**新做法（`vertical-tabs-drag.ts`）：**
+- **实时互换**：落点解析出 `{parent, before}` 后，直接把**被拖元素自己** `insertBefore` 到目标位置，不插入任何占位元素；所以列表高度恒定。
+- **FLIP 让位动画**：移动前记录两个受影响容器（旧父容器 + 新父容器）的**直接子元素**的位置，移动后算差值，用 `--mdr-vt-shift` + `.mdr-vt-flipping` 过渡回 0（`transition: transform 150ms`）。只动画直接子元素，避免「父块位移 + 子行位移」叠加成双倍。
+- **纵向锁定**：悬浮副本的 x 在拖拽开始时锁死（`--mdr-vt-ghost-x`），只有 y 每帧跟手；`updateGhost(y)` 因此只收 y。
+- **数据同步**：既然拖动中行已经在换位，**内存里的布局必须同步改**（`host.applyMove` → `moveTab` / `moveGroup`），否则「DOM 已换位、数据还是旧的」会让下一次落点下标对不上。改数据不重建、不落盘；松手 `host.commit()` 只做「落盘 + 重建一次」；取消（拖到列表外松手 / pointercancel）`host.abort()` 用视图在 `beginDrag()` 记下的快照回滚。
+
+**关键不变式 / 避坑：**
+- 落点下标的口径必须与 `moveTab` / `moveGroup` 一致：`topBlocks()` / `tabRows()` **包含被拖元素**，因为 `moveTab` 的 `fromIndex < index` 修正就是以「元素还在列表里」为前提的。之前试过「排除被拖元素」的口径，结果往组后拖会少算一位（[a,b,c,组] 拖 b 到组后 → 落成 a,c,b,组）。
+- `insertBefore(node, node)` 是空操作，但会让「当前插入位置」记成自己：`normalizeBefore()` 遇到锚点是自己时改成 `nextElementSibling`。
+- 光标扫过**自己**时不能返回空落点（否则拖动中 plan 被清、松手变成取消）；用 `KEEP` 哨兵保持当前落点。
+- 每次 `applyMove` 都要基于**最新**布局（`readLayout()` 现读），不能缓存第一次的快照累加，否则会和 DOM 的实际顺序漂移。
+- `element.style.transform` / `.transition` 会被仓库 lint（`obsidianmd/no-static-styles-assignment`）拦下：改用 CSS 变量 + `el.setCssProps({ '--mdr-vt-shift': ... })`，样式写在 styles.css 里。
+
+**验证：** 重新用 esbuild 打包 + 复刻 DOM 的静态页 + Edge 无头截图，三个场景确认：没有虚线占位框、拖动后 DOM 顺序确实互换（日志里 `a / c / 组(d,e) / b / f`）、悬浮卡片左边缘与起始行一致（横向没动）。
+### 拖拽观感微调：卡片不偏移、原位留空（用户截图反馈）
+
+**现象：** 悬浮卡片比标签行向右偏了一截（截图里卡片左边缘明显在淡出行右侧），且原位置还有一个半透明标签页当占位。
+
+**偏移根因：** 卡片上的 `rotate: -0.8deg`。旋转会改变**包围盒**（AABB），`getBoundingClientRect()` 量到的左边缘因此比实际盒子更靠右（约 2px 起，宽度越大越明显），不是定位算错。**修正：直接去掉倾斜**（Edge 的拖动标签本来也不倾斜）。
+
+**半透明占位的根因：** `.is-dragging { opacity: 0.45 }` 既保留了「残影」，又让人误以为是占位框。**改为 `opacity: 0`**：盒子照旧参与布局（留出一个空白槽），内容完全不可见 —— 落点由周围标签的位置暗示，正是 Edge 的表现。
+
+**为什么不用 `visibility: hidden`：** 它会让元素**不参与命中测试**。那样指针掠过自己那块空白时 `elementFromPoint` 落到父容器上，组内的情况会被解析成「追加到组尾」，行会在鼠标扫过自己时莫名跳到最后。`opacity: 0` 保留命中，`dragEl.contains(el)` 仍能识别「在自己身上」→ 落点保持不变。
+
+**卡片对齐：** 卡片 x/宽度改为**每次换位后对齐到「留空的那一格」**（`dragEl.getBoundingClientRect()`），而不是只在拖拽开始时取一次。同层拖动看不出差别（宽度/缩进一致），进/出标签组时才跳到那个列的缩进与宽度（实测 Δleft=0、Δwidth=0）。鼠标的横向位移依然被忽略，所以仍然满足「只能上下拖」。
+
+**测量方式：** 静态复刻页里直接打印三组 rect（起始行 / 隐藏行 / 悬浮卡）与 `--mdr-vt-ghost-x`，在去掉旋转前后对比；再补一个「组内小幅拖动」场景确认组内顺序不变（`c → d`，没有跳到最后）。
+### 顶栏开关解耦 + 标题栏一键按钮（用户需求）
+
+**需求：** ①「隐藏顶栏标签页」从垂直标签页里独立出来；② 在内置标题栏的阅读/编辑按钮左侧放一个 `square-padding-top` 图标按钮，点一下切换。
+
+**解耦：** `applyRuntimeClasses()` 里那一项从 `hideTopTabBar && verticalTabsEnabled` 改成只看 `hideTopTabBar`；设置面板删掉 `setDisabled(!verticalTabsEnabled)` 与垂直标签页开关里的同步调用，改成存下 `ToggleComponent` 供回写（`syncHideTopTabBarFromSettings()`）。
+
+**按钮放在最左边的原因（关键发现）：** Obsidian 的 `View.addAction(icon, title, cb)` 实现是 `this.actionsEl.prepend(n)` —— **每次插到最左**。基类先加 ⋮、`MarkdownView` 后加 `book-open`（阅读/编辑），所以「后加的 action 天然落在阅读按钮左边」。`addAction` 没进公开 typings，于是按同样语义手写：`createEl("button", { cls: "clickable-icon view-action" })` → `setIcon` → `actions.prepend(btn)`。
+
+**图标（已修正）：** 最初以为 lucide 没有 `square-padding-top`，其实**上游 lucide 1.66.0 就加了**（svg 本体是 `<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 7h8"/>`）；搜不到只是因为这版 Obsidian 打包的 lucide 版本较旧。
+
+**更关键的 bug：** `addIcon(id, content)` 的 `content` 是塞进 `<svg viewBox="0 0 100 100">` 的 **innerHTML**，不是整段 `<svg>`。当初把整段贴进去 → 嵌套 svg、图标被压到按钮左上角（截图里那个小方块），按钮也被撑大。
+
+**现在的做法：**
+- 先 `getIcon("lucide-square-padding-top")` 探测：新版 Obsidian 有就直接用官方字形；
+- 没有就 `addIcon("mdrazor-square-padding-top", …)` 注册等价兜底，坐标按 **100×100** 画（24 网格等比 ×4.1667、线宽 2→8.3），逐元素带 `fill/stroke/stroke-width/stroke-linecap`；
+- 按钮样式不再加自定义配色（删掉 `.mdrazor-tab-bar-toggle.is-active { color: accent }`），完全走 Obsidian 的 `.clickable-icon` + 官方 `.clickable-icon.is-active`（`--icon-color-active` + `--background-modifier-active-hover`）。
+
+**验证：** 并排渲染「lucide 24 网格」与「回退 100 网格」，18px 下形状与线宽一致（放大到 64px 也一致）。
+
+**注入范围与时机：** 只处理主工作区（`leaf.getRoot()` 不等于左右侧边栏）；`layout-change` / `active-leaf-change` 时全量 `iterateAllLeaves` 补按钮（幂等：先 `querySelector("." + CLASS)` 命中就只同步状态），`onLayoutReady` 再跑一次。插件卸载时 `destroy()` 把注入的按钮都摘掉 —— 它们挂在别人的视图里，不会被自动清理。
+
+**双向同步：** 按钮点击 → `plugin.toggleHideTopTabBar()`（改设置 + `saveSettings`，后者经 `syncConfig → applyRuntimeClasses` 重新应用 body 开关类并 `refresh()` 按钮状态）；设置面板切换 → 同样走 `saveSettings`。反向的「设置面板开着时点按钮」由 `syncHideTopTabBarFromSettings()` 回写 `ToggleComponent`。
+
+**再修正：状态只靠图标形状（用户要求）：** 隐藏顶栏标签页时图标换成 `square`（朴素方框），显示时是 `square-padding-top`（方框 + 顶部短横）；按钮不再加 `is-active`，也不写 `aria-pressed`，所以官方按下态带来的图标变色与灰底一并消失，只剩 `.clickable-icon` 的悬停反馈。
+
+**实现：** `syncButton()` 按 `options.isHidden()` 选 `iconWhenHidden` / `iconWhenShown`，用 `data-mdrazor-icon` 记下当前图标避免重复 setIcon；两个图标都先 `getIcon()` 探测官方 lucide，缺 `square-padding-top` 才用 addIcon 的 100×100 等价兜底。
+
+**离线验证（改后）：** 桩里预置 `lucide-square` / `lucide-square-padding-top`，初始显示 → `data-mdrazor-icon=lucide-square-padding-top`；点一次隐藏 → `lucide-square`；再点恢复 → `square-padding-top`；三次都是 `is-active=false`、`aria-pressed=null`、按钮仍是 `.view-actions` 第一个元素。
+**离线验证：** 用 esbuild 把该模块单独打包（`--alias:obsidian=stub`），在静态页里造一个 `.view-header > .view-actions` 与假 workspace，确认：按钮是 `.view-actions` 的**第一个**元素（在 book / ⋯ 左边）、SVG 已渲染、点一次 `aria-pressed=true / is-active / 文案变「显示顶栏标签页」`、再点一次复原。
+- 测试环境要给 `createEl` 与 `HTMLElement.prototype.toggleClass/addClass/removeClass` 打桩 —— 这些是 Obsidian 注入的全局/DOM 扩展，浏览器里没有，第一次跑就报 `createEl is not defined`。
+### 主区分栏的分割线压住卡片圆角（用户截图）
+
+**现象：** 主区上下分栏时，分栏之间的那条线正好落在 pane 卡片的底边、与 8px 圆角「粘」在一起。
+
+**根因：** Ethereal 主题把每个 pane 的 `.workspace-tab-container` 做成 `border:1px; border-radius:8px` 的卡片，而分栏之间那个 `<hr class="workspace-leaf-resize-handle">` 仍保留核心样式 `.workspace-split.mod-horizontal > * > .workspace-leaf-resize-handle { border-bottom-style: solid; ... }`。核心这条线本来是给「直角」布局画的，叠在圆角卡片下沿就成了「分割线穿过圆角」。
+
+**为什么侧边栏没这个问题：** 主题自己给左栏补了一刀 —— `.workspace-split.mod-left-split > .workspace-tabs > .workspace-leaf-resize-handle { border-bottom-color: transparent }`（注释写着「避免直线穿过卡片的圆角」），主区漏了。
+
+**修复：** `styles.css` 里对标同一处理，范围放宽到主区的所有拖拽线：`.workspace-split.mod-root .workspace-leaf-resize-handle { border-bottom-color: transparent !important }`。
+- 只改**颜色**不改宽度：`border-bottom-width` 仍是 1px，拖拽热区、悬停时 `background-color: var(--divider-color-hover)` 的反馈都不变。
+- 必须带 `!important`：核心那条选择器 `.workspace-split.mod-horizontal > * > .workspace-leaf-resize-handle` 与我们的同为 3 个类，胜出与否取决于加载顺序，不稳。
+- 用后代选择器而不是 `mod-root > .workspace-tabs > ...`：嵌套分栏（split 里面再 split）不一定带 `mod-root`，但一定在它下面。
+
+**验证：** 静态页里同时加载 Ethereal 的 `theme.css` 与我们 `styles.css`，构造 `.workspace-split.mod-root.mod-horizontal > .workspace-tabs > hr.workspace-leaf-resize-handle`，并把 `--divider-color` 设成红色，`getComputedStyle` 读到 `border-bottom-color: rgba(0,0,0,0)`、`border-bottom-width: 1px` —— 线隐形、热区保留，符合预期。
+### 卡片文字右移的根因：副本挂在 body 上，丢了内联的排版变量（用户再次截图）
+
+**现象：** 悬浮卡片里的**文字**比其它行的文字右出一截（卡片外框已经对齐了）。
+
+**根因：** 行内边距用的是 `.mdr-vt-tab > .nav-file-title { padding-inline-start: calc(var(--mdr-vt-row-pad-start, var(--size-4-6)) - 5px) }`，而 `--mdr-vt-row-pad-start` 是 `syncNavMetrics()` 以**内联样式写在 `.mdr-vt-root`** 上的（值来自文件列表的实际计算值，主题下通常 8–12px）。副本被 `cloneNode` 到 `document.body`，继承不到这个变量 → 回落到 `--size-4-6`（24px），padding 变成 19px，文字自然右移。
+
+**修复：** `copyMetrics(ghost)` 在创建副本时，从列表元素上取解析后的 `--mdr-vt-row-pad-start` / `--mdr-vt-list-pad-start` / `--mdr-vt-list-pad-end`，用 `setCssProps` 写到副本上。实测：行 padding-left = 卡片 padding-left = 7px，行文字 left = 卡片文字 left = 14px（Δ = 0）。
+
+**顺手修掉 tooltip：** 拖拽时鼠标其实悬停在「已被 `opacity: 0` 隐藏但仍在原位」的那一行上，`aria-label` 会触发 Obsidian 的原生 tooltip（截图里那块黑底「长歌门.md」）。拖拽开始时把被拖元素内所有 `[aria-label]` 移除；松手后 commit/abort 都会重建，属性自然恢复。
+
+
+**拖拽期间抑制别人的悬停（用户要求）：** 光标途经其它标签时会触发主题的 `:hover` 底色 / 文字变色 / 胶囊提亮，以及 Obsidian 的文件名 tooltip。
+
+**做法：** 拖拽开始时给 `body` 加 `is-grabbing`，结束时移除（只移除自己加的那次，用 `bodyEl` 记着）。这是 Obsidian **原生拖拽自己在用的开关**：核心 CSS 的悬停规则全部写成 `@media(hover:hover){ body:not(.is-grabbing) .tree-item-self.is-clickable:hover { ... } }`，tooltip 也有 `isTooltipSuppressed` 检查 `body.is-grabbing`；顺带还会让 iframe/webview `pointer-events: none`。挂上之后整个 app 都进入「正在抓取」状态，无需逐个标签写覆盖规则。
+
+**另外补一层保险：** 主题可能有不带 `body:not(.is-grabbing)` 守卫的自定义 hover，所以 styles.css 里再加 `.mdr-vt-list.is-dragging .mdr-vt-tab > .nav-file-title:hover { background: transparent !important; box-shadow: none !important }` 与组胶囊 `filter: none`。
+
+**取代前一节的 aria-label 大扫除**：那是上一轮对 tooltip 的临时处理，现在 `is-grabbing` 已经从根上关掉 tooltip，就不再动 `aria-label`（避免拖拽期间丢无障碍标签）。
+**拿起即切换（Edge 行为）：** 拖拽真正开始时（越过 4px 阈值，不是 pointerdown），若被拖的不是当前文件，调用 `openOrSwitchTab()` 激活它并立即 `applyHighlight()`。顺序很关键：先把 `payload` 设好（`drag.dragging` 变 true），再激活——激活会触发 `active-leaf-change` / `layout-change` → `scheduleRefresh`，而 `runRender` 在拖拽期间一律推迟，所以列表不会重建、拖拽不中断；松手时 commit / abort 的重建会用新的 active 路径高亮。组拖拽不切换（只对 `kind === 'tab'` 生效）。
+
+
+
+
+### 标签行丢失左侧圆角与缝隙 / 选中态美化（用户报告）
+
+**现象：** 标签页行的灰色（选中/悬停）背景贴到侧栏左边缘、左侧圆角被切掉，行与行之间也没有缝隙；选中态是「灰底 + 强调色文字」，不像 Edge 的浮起卡片。
+
+**根因：** 早前为了「文字与文件列表左对齐」，把文件列表行的计算值原样搬了过来 —— 其中包含主题给文件列表的 `margin-inline-start: -4px`（配合它自己的 `.tree-item-children` 4px 内缩做抵消），而我们的列表容器左右内边距只有 1px。结果行的背景盒从 `-3px` 起画，左边直接被裁掉，圆角看不见；再加上 `.mdr-vt-tab { margin: 1px 0 }` 没有横向留白、纵向只有 1px，就成了「无缝的整条灰带」。
+
+**修复：** 改为 Edge 的度量 —— 行 `margin: 2px 6px`（上下成缝、左右悬空），`border-radius: 8px`；再把行的 `padding-inline-start` 减去这 6px 内收量（`calc(var(--mdr-vt-row-pad-start) - 5px)`），文字位置只右移 5px，仍与文件列表接近。组体色条相应把 `padding-inline-start` 从 10px 收到 2px，避免组内标签叠了两层内缩。
+
+**选中态：** `background: var(--background-primary)` + 1px 描边 + `0 1px 2px` 轻投影 + 常规字色 600（不再用主题的 `--nav-item-color-active`）。**必须带 `!important`**：主题 Ethereal 有 `body:not(.is-grabbing) .tree-item-self.is-clickable:hover { background: var(--nav-item-background-hover) }`，特异性高于我们的选中规则，悬停时会把白色卡片盖成灰底。写法是同时命中 `:hover` 并给 background/color 加 `!important`。
+
+**避坑：**
+- 「左对齐文件列表」不该照抄 `margin`（那是主题给文件列表做的「层级内缩抵消」，依赖 `.tree-item-children` 的配套 padding）；外挂视图只该对齐 **padding**，横向留白自己定。
+- 行有了外边距后，拖拽指示线（`inset box-shadow`）会被圆角裁切一段，属可接受；若要完美可改用伪元素画线。
+- 选中态与主题 hover 的对抗要用特异性/!important 明确表态，别指望「后加载的插件样式」自动胜出 —— 主题选择器里常带 `body:not(...)` 这类前缀。
+
+### 隐藏顶栏标签页 + 右键菜单补全（用户要求）
+
+**需求：** ① 设置里新增「隐藏顶栏标签页」（默认关闭，仅在开启垂直标签页后可设置）；② 垂直标签页的右键菜单补齐顶栏标签的原生项。
+
+**隐藏顶栏：** 用 body 开关类 `mdrazor-hide-tab-bar` 驱动 CSS，**只隐藏标签本身**（`.workspace-tab-header-container-inner` 标签条、`.workspace-tab-header-new-tab`、`.workspace-tab-header-tab-list`），**容器 `.workspace-tab-header-container` 保留**。选择器只限定 `.workspace-split.mod-root`：不写 `.mod-root` 会把侧边栏自己的标签头（垂直标签页 / 文件列表的图标条）一起隐藏。
+
+**为什么不能整条 `display: none`（第一版踩的坑，用户报告）：** `.workspace-tab-header-container` 一肩多职，除了标签条，它还是
+- 顶栏拖拽区（自身在 hidden-frameless 下带 `-webkit-app-region: drag`，内部 `.workspace-tab-header-spacer` 也是 `flex-grow:1` 的 drag 区）；
+- **最右侧侧边栏伸缩按钮**（`.sidebar-toggle-button`）的父容器 —— 该按钮是这里的 flex 子项，`height: calc(var(--header-height) - 1px)`；
+- `padding-right: calc(38px + var(--frame-right-space))`（Windows 窗口按钮占位）的承载者。
+
+整条隐藏的后果正是用户描述的：右侧伸缩按钮消失、窗口拖不动、`.view-header`（内置标题栏）顶上来替代顶栏。隐藏子元素后容器仍保 `height: var(--header-height)` 与背景/底边，spacer 自动撑满整行继续当拖拽区；再显式给容器与 spacer 补 `-webkit-app-region: drag`，并给容器内的 `.sidebar-toggle-button` / `.clickable-icon` 补 `no-drag`（否则按钮落在 drag 区里点不动）。
+
+运行态：`hideTopTabBar && verticalTabsEnabled` 才挂；走 `applyRuntimeClasses()`（保存设置与 `layout-change` 都会重放，幂等），`onunload` 显式移除。挂载用 `forEachDocument` 覆盖所有窗口 —— popout / 悬浮窗口有自己的 `document.body`，只挂主窗口会让那些窗口的顶栏还在。
+
+设置项可用性：`Setting.setDisabled(!verticalTabsEnabled)`（1.2.3+），在垂直标签页开关的 `onChange` 里同步；**置灰而不是隐藏**，让用户知道「要先开垂直标签页」。关闭垂直标签页时值保留、运行态撤销，重新开启自动恢复。
+
+**菜单补全：** 对照原生顶栏标签右键菜单（asar 里是 `menu.close` / `menu.closeOthers` / `menu.closeAfter` / `menu.moveToNewWindow` / `togglePin` / `splitRight|splitDown`），本视图补最常用的三项：关闭 / 关闭其他 / 关闭右侧。顺序改为「标签页操作 → 归组 → 原生文件菜单项」（原生 file-menu 用 `addSeparator()` 隔开并放在最后）。
+
+`closeOthers` 遍历所有叶子只留指定路径；`closeAfter` 用 `getOrderedOpenPaths()` 的**标签栏视觉顺序**取右侧集合。这会跨分屏生效 —— 与本视图「全局列出所有标签页」的语义一致。
+
+**避坑：**
+- 原生菜单还有「固定标签页 / 拆分向右·向下 / 移到新窗口」。pin/split 在无顶栏时意义有限，且 `moveLeafToPopout` 未进 typings，本版不实现；若后续补：pin 用 `leaf.setPinned()`、拆分用 `workspace.createLeafBySplit()` + `setViewState`。
+- 隐藏顶栏会把标签条上的「+（新建标签页）」与溢出菜单一起隐藏，这是预期代价：新建标签走命令 / Ctrl+T / 文件列表。
+- 菜单文案与原生一致（关闭其他 / 关闭右侧）比自创叫法更容易迁移习惯；但**不要**把原生菜单的 danger 段（关闭全部 N 个）也搬来，破坏性太大。
+
+**避坑：**
+- `createSpan` / `createDiv` 返回的元素上写方法签名时别手滑成 `(…): void => {`：箭头函数缺 `=` 会被 TS 解析成字段声明，报错位置在最后一个类字段之后的方法上（`TS1144 '{' or ';' expected`），看起来像是下一条语句出错。
+- 视图里的交互不要走文件列表那套「捕获阶段劫持原生行为」：自建 DOM 没有任何原生处理器，普通冒泡委派即可，也不会有与原生 React 事件系统抢事件的问题。
+- `registerView` 的视图类型 ID 是布局持久化的一部分，改名等于让用户的侧边栏标签页凭空消失。
+- 插件卸载时 `detachLeavesOfType` 会关掉标签页（官方 sample plugin 的做法）；重新启用后由 `verticalTabsAutoOpen` 补开，不依赖布局残留。
+- 「启动时自动打开」只在 `onLayoutReady` 判断一次：用户手动关掉标签页后不应被立刻弹回来，否则等于关不掉。
+
+---
+
 ## 2.8.1 (2026-12-03)
 
 ### issue #29：空文件首字符输入光标前跳 / 未折叠子列表上键整块跳过

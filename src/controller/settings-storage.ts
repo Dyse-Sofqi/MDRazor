@@ -24,7 +24,14 @@
  */
 
 import { type Plugin } from 'obsidian';
-import { DEFAULT_SETTINGS, type MDRazorSettings } from '../model/settings';
+import {
+	DEFAULT_SETTINGS,
+	VERTICAL_TAB_GROUP_COLORS,
+	type MDRazorSettings,
+	type VerticalTabGroup,
+	type VerticalTabGroupColor,
+	type VerticalTabLayoutEntry,
+} from '../model/settings';
 
 /** 设置文件名（位于 .obsidian 配置目录；带插件命名空间避免与其他插件冲突） */
 const SETTINGS_FILE = 'md-razor-settings.json';
@@ -216,6 +223,19 @@ export async function loadPluginSettings(plugin: Plugin): Promise<MDRazorSetting
 			}
 			raw.lazyLoadPlugins = normalized;
 		}
+		// Migration (2.8.2)：垂直标签页从核心插件「文件列表」剥离为独立的左侧
+		// 边栏视图。旧的数据字段一并失效：verticalTabsViewActive（视图挂在文件
+		// 列表里时的「激活」状态，现由侧边栏标签页本身的有无表示）、
+		// verticalTabsToggleButtonEnabled（文件列表工具栏上的切换按钮，已移除）、
+		// tabExpansionAssociatedFolders（只在旧视图切换时同步折叠状态，已无此行为）。
+		// 直接删除，避免设置文件长期残留死键、再被镜像抄来抄去。
+		for (const legacyKey of [
+			'verticalTabsViewActive',
+			'verticalTabsToggleButtonEnabled',
+			'tabExpansionAssociatedFolders',
+		]) {
+			delete raw[legacyKey];
+		}
 		return normalizeMerged(Object.assign({}, DEFAULT_SETTINGS, raw));
 	}
 	return { ...DEFAULT_SETTINGS };
@@ -234,7 +254,90 @@ function normalizeMerged(settings: MDRazorSettings): MDRazorSettings {
 	if (settings.focusScrollPin && settings.focusScrollSync) {
 		settings.focusScrollSync = false;
 	}
+	sanitizeVerticalTabLayout(settings);
 	return settings;
+}
+
+/**
+ * 垂直标签页布局归一。
+ *
+ * `verticalTabGroups` / `verticalTabLayout` 来自磁盘 JSON，可能是旧版本、
+ * 手改或同步工具截断后的脏数据：这里只保留结构合法的条目（组 ID 唯一、
+ * 成员为非空字符串且不重复、同一路径只留在第一个组里；顶层条目只保留
+ * 「存在的组」与「未分组标签页」，同一路径 / 同一个组只出现一次），保证
+ * 视图侧不必再做防御。路径「是否仍打开」由视图渲染时的 normalizeLayout 处理。
+ *
+ * 迁移：2.8.2 早期数据只有 `verticalTabOrder`（未分组顺序）而没有统一的
+ * 顶层顺序 `verticalTabLayout`，此时把旧顺序转成 tab 条目、组条目追加在后；
+ * 转完即删除死字段。
+ */
+function sanitizeVerticalTabLayout(settings: MDRazorSettings): void {
+	const rawGroups = Array.isArray(settings.verticalTabGroups)
+		? (settings.verticalTabGroups as unknown as Array<Record<string, unknown>>)
+		: [];
+	const seenIds = new Set<string>();
+	const seenPaths = new Set<string>();
+	const groups: VerticalTabGroup[] = [];
+
+	for (const raw of rawGroups) {
+		if (raw === null || typeof raw !== 'object') continue;
+		const id = typeof raw.id === 'string' ? raw.id : '';
+		if (!id || seenIds.has(id)) continue;
+		seenIds.add(id);
+		const rawPaths = Array.isArray(raw.paths) ? (raw.paths as unknown[]) : [];
+		const paths: string[] = [];
+		for (const path of rawPaths) {
+			if (typeof path !== 'string' || path.length === 0) continue;
+			if (seenPaths.has(path)) continue;
+			seenPaths.add(path);
+			paths.push(path);
+		}
+		const name = typeof raw.name === 'string' && raw.name.trim().length > 0 ? raw.name : id;
+		// 2.8.2 起组带配色：旧数据（或无该字段）按组序回填调色板，保证外观稳定
+		const palette = VERTICAL_TAB_GROUP_COLORS;
+		const color =
+			typeof raw.color === 'string' && (palette as readonly string[]).includes(raw.color)
+				? (raw.color as VerticalTabGroupColor)
+				: (palette[groups.length % palette.length] ?? 'grey');
+		groups.push({ id, name, paths, collapsed: raw.collapsed === true, color });
+	}
+	settings.verticalTabGroups = groups;
+
+	const groupIds = new Set(groups.map((group) => group.id));
+	const entries: VerticalTabLayoutEntry[] = [];
+	const seenTabs = new Set<string>();
+	const seenGroups = new Set<string>();
+	const addTab = (path: unknown): void => {
+		if (typeof path !== 'string' || path.length === 0 || seenTabs.has(path)) return;
+		seenTabs.add(path);
+		entries.push({ type: 'tab', path });
+	};
+	const addGroup = (id: unknown): void => {
+		if (typeof id !== 'string' || !groupIds.has(id) || seenGroups.has(id)) return;
+		seenGroups.add(id);
+		entries.push({ type: 'group', id });
+	};
+
+	const rawEntries = Array.isArray(settings.verticalTabLayout)
+		? (settings.verticalTabLayout as unknown as Array<Record<string, unknown>>)
+		: [];
+	for (const raw of rawEntries) {
+		if (raw === null || typeof raw !== 'object') continue;
+		if (raw.type === 'tab') addTab(raw.path);
+		else if (raw.type === 'group') addGroup(raw.id);
+	}
+
+	// 迁移：只有旧的 verticalTabOrder 时，按它排未分组标签页，组追加在后
+	const legacy = settings as unknown as { verticalTabOrder?: unknown };
+	if (entries.length === 0 && Array.isArray(legacy.verticalTabOrder)) {
+		for (const path of legacy.verticalTabOrder as unknown[]) addTab(path);
+	}
+
+	// 定义表里有、顶层还没排位的组补到末尾（保证可见）
+	for (const group of groups) addGroup(group.id);
+
+	settings.verticalTabLayout = entries;
+	delete legacy.verticalTabOrder;
 }
 
 /**
