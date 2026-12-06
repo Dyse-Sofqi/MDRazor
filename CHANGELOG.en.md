@@ -1,5 +1,11 @@
 ### Changelog
 
+**2.8.3** (2026-12-06) — Drops the global override of the main-area split divider; the visual fix now belongs to the Ethereal theme 1.6.4
+
+**Changed**
+
+- **No more interference with theme divider styles** — The `.workspace-split.mod-root .workspace-leaf-resize-handle { border-bottom-color: transparent !important }` rule added in 2.8.2 for "divider overlapping rounded corners" is removed: it applied to **every theme**, hiding the divider even in layouts (such as the default theme) where it is meant to be visible. The conflict originates in Ethereal's rounded pane cards meeting the core divider line, and is fixed on the theme side in Ethereal 1.6.4 by extending its existing left-sidebar rule to the main area. Other themes now keep their own divider design.
+
 **2.8.2** (2026-12-06) — Vertical Tabs is decoupled from the core File Explorer plugin into an independent left-sidebar tab view (icon `folder-open`) and switches to "flat tabs + custom tab groups": the file-folder hierarchy is gone, tab groups and drag-to-reorder are new, and the "Toggle Vertical Tabs View" command is renamed to "Vertical Tabs"
 
 **Changed**

@@ -189,21 +189,6 @@ body.mdrazor-hide-tab-bar .workspace-split.mod-root .workspace-tab-header-contai
 }
 
 
-/* ── 主区分栏的拖拽线：与侧边栏一样隐去 ── */
-/*
- * 主题把每个 pane 的 .workspace-tab-container 做成 1px 圆角卡片，同时给分栏之间
- * 的 .workspace-leaf-resize-handle 保留 border-bottom：上下分栏时那条线正好压在
- * 卡片下沿，与底部圆角「粘」在一起，看起来像分割线穿过了圆角。
- * 主题只对左栏做了 border-bottom-color: transparent（原文注释「避免直线穿过卡片
- * 的圆角」），主区漏了 —— 这里补同样的一刀。
- * 只改颜色、不改宽度：拖拽热区与悬停时的光标都不受影响。
- * !important 用于压过核心的 `.workspace-split.mod-horizontal > * >
- * .workspace-leaf-resize-handle`（与这里同为 3 个类，靠加载顺序不稳）。
- */
-.workspace-split.mod-root .workspace-leaf-resize-handle {
-	border-bottom-color: transparent !important;
-}
-
 /* ── 垂直标签页 ── */
 
 /* 关闭按钮：靠右对齐，大小不撑大行高 */

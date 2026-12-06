@@ -218,6 +218,11 @@
 - 用后代选择器而不是 `mod-root > .workspace-tabs > ...`：嵌套分栏（split 里面再 split）不一定带 `mod-root`，但一定在它下面。
 
 **验证：** 静态页里同时加载 Ethereal 的 `theme.css` 与我们 `styles.css`，构造 `.workspace-split.mod-root.mod-horizontal > .workspace-tabs > hr.workspace-leaf-resize-handle`，并把 `--divider-color` 设成红色，`getComputedStyle` 读到 `border-bottom-color: rgba(0,0,0,0)`、`border-bottom-width: 1px` —— 线隐形、热区保留，符合预期。
+### 分栏线修复已迁移到 Ethereal 主题（2.8.3）
+
+**后续修正：** 上一节的插件规则 `.workspace-split.mod-root .workspace-leaf-resize-handle { border-bottom-color: transparent !important }` 是**全局**的 —— 启用插件后任何主题的主区分栏线都会被隐藏，可能误伤默认主题等需要这条线的布局，`!important` 也会压过用户自己的 CSS 片段。
+
+**归属判断：** 圆角卡片是 Ethereal 引入的，主题自己已有「左栏拖拽线透明化、避免直线穿过圆角」的规则，只是漏了主区；且主题与插件同属一个作者。故把修复迁到主题：Ethereal 1.6.4 把那条规则扩展覆盖 `.workspace-split.mod-root .workspace-leaf-resize-handle`（后代选择器，含嵌套分栏），插件侧规则删除。静态页验证：只加载主题 CSS 时主区拖拽线 `border-bottom-color: rgba(0,0,0,0)`、`border-bottom-width: 1px`。
 ### 卡片文字右移的根因：副本挂在 body 上，丢了内联的排版变量（用户再次截图）
 
 **现象：** 悬浮卡片里的**文字**比其它行的文字右出一截（卡片外框已经对齐了）。
