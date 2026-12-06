@@ -22,9 +22,9 @@
 
 import type { VerticalTabDropTarget } from '../controller/tab-enhancer/vertical-tabs-data';
 
-/** 被拖拽的对象：未分组标签页，或整个标签组 */
+/** 被拖拽的对象：未分组标签页（键：路径或 `view:<type>`），或整个标签组 */
 export type VerticalTabDragPayload =
-	| { kind: 'tab'; path: string }
+	| { kind: 'tab'; key: string }
 	| { kind: 'group'; groupId: string };
 
 /** 视图提供给拖拽层的数据回调 */
@@ -130,9 +130,9 @@ export class VerticalTabsDragController {
 		}
 
 		const row = target.closest<HTMLElement>('.mdr-vt-tab');
-		const path = row?.getAttribute('data-path');
-		if (!row || !path) return;
-		this.beginPending(e, row, { kind: 'tab', path });
+		const key = row?.getAttribute('data-tab-key');
+		if (!row || !key) return;
+		this.beginPending(e, row, { kind: 'tab', key });
 	}
 
 	handlePointerMove(e: PointerEvent): void {

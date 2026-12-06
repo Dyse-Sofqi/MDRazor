@@ -13,28 +13,28 @@ import { Menu, type App } from 'obsidian';
 import { tr } from '../i18n';
 import {
 	groupIdOfPath,
-	tabDisplayName,
 	type VerticalTabLayout,
 } from '../controller/tab-enhancer/vertical-tabs-data';
+import { isViewTabKey } from '../controller/tab-enhancer/tab-utils';
 
-/** 菜单动作回调（由视图实现） */
+/** 菜单动作回调（由视图实现）。参数是标签页键：文件路径或 `view:<viewType>` */
 export interface VerticalTabMenuActions {
 	/** 新建组，并把给定标签页移入 */
-	createGroupWith(paths: string[]): void;
+	createGroupWith(keys: string[]): void;
 	/** 把标签页移到目标组（null = 未分组末尾） */
-	moveIntoTarget(path: string, groupId: string | null): void;
+	moveIntoTarget(key: string, groupId: string | null): void;
 	/** 编辑组（名称 + 配色） */
 	editGroup(groupId: string): void;
 	ungroup(groupId: string): void;
 	deleteGroup(groupId: string): void;
 	/** 关闭标签页 */
-	closeTabAt(path: string): void;
+	closeTabAt(key: string): void;
 	/** 关闭其他标签页（保留当前） */
-	closeOthers(path: string): void;
+	closeOthers(key: string): void;
 	/** 关闭右侧标签页（按标签栏顺序） */
-	closeAfter(path: string): void;
+	closeAfter(key: string): void;
 	/** 把某个未分组标签页加进指定组（组标题「+」菜单） */
-	addTabToGroup(path: string, groupId: string): void;
+	addTabToGroup(key: string, groupId: string): void;
 }
 
 /** 空白区域：新建标签组 */
@@ -49,15 +49,15 @@ export function showBlankAreaMenu(e: MouseEvent, actions: VerticalTabMenuActions
 	menu.showAtMouseEvent(e);
 }
 
-/** 标签页：原生文件菜单 + 归组动作 */
+/** 标签页：原生文件菜单（仅文件标签）+ 归组动作 */
 export function showTabContextMenu(
 	e: MouseEvent,
 	app: App,
 	layout: VerticalTabLayout,
-	path: string,
+	key: string,
 	actions: VerticalTabMenuActions,
 ): void {
-	const currentGroupId = groupIdOfPath(layout, path);
+	const currentGroupId = groupIdOfPath(layout, key);
 	const menu = new Menu();
 
 	// 1) 标签页操作：补齐顶栏标签右键菜单里的关键项（关闭 / 关闭其他 / 关闭右侧）
@@ -65,19 +65,19 @@ export function showTabContextMenu(
 		item
 			.setTitle(tr('关闭标签页', 'Close tab'))
 			.setIcon('x')
-			.onClick(() => actions.closeTabAt(path)),
+			.onClick(() => actions.closeTabAt(key)),
 	);
 	menu.addItem((item) =>
 		item
 			.setTitle(tr('关闭其他标签页', 'Close other tabs'))
 			.setIcon('x')
-			.onClick(() => actions.closeOthers(path)),
+			.onClick(() => actions.closeOthers(key)),
 	);
 	menu.addItem((item) =>
 		item
 			.setTitle(tr('关闭右侧标签页', 'Close tabs to the right'))
 			.setIcon('x')
-			.onClick(() => actions.closeAfter(path)),
+			.onClick(() => actions.closeAfter(key)),
 	);
 	menu.addSeparator();
 
@@ -86,7 +86,7 @@ export function showTabContextMenu(
 		item
 			.setTitle(tr('新建标签组（含此标签页）', 'New group with this tab'))
 			.setIcon('folder-plus')
-			.onClick(() => actions.createGroupWith([path])),
+			.onClick(() => actions.createGroupWith([key])),
 	);
 	for (const group of layout.groups) {
 		menu.addItem((item) =>
@@ -94,7 +94,7 @@ export function showTabContextMenu(
 				.setTitle(tr(`添加到「${group.name}」`, `Add to "${group.name}"`))
 				.setIcon('folder-input')
 				.setChecked(group.id === currentGroupId)
-				.onClick(() => actions.moveIntoTarget(path, group.id)),
+				.onClick(() => actions.moveIntoTarget(key, group.id)),
 		);
 	}
 	if (currentGroupId) {
@@ -102,12 +102,13 @@ export function showTabContextMenu(
 			item
 				.setTitle(tr('从标签组移出', 'Remove from group'))
 				.setIcon('folder-minus')
-				.onClick(() => actions.moveIntoTarget(path, null)),
+				.onClick(() => actions.moveIntoTarget(key, null)),
 		);
 	}
 
 	// 3) 原生文件菜单项（打开、在新标签页打开、在文件列表中显示、重命名、删除……）
-	const abstractFile = app.vault.getAbstractFileByPath(path);
+	//    自定义视图（`view:<type>`）背后没有文件，这一段自然为空，只留上面的通用项
+	const abstractFile = isViewTabKey(key) ? null : app.vault.getAbstractFileByPath(key);
 	if (abstractFile) {
 		menu.addSeparator();
 		app.workspace.trigger('file-menu', menu, abstractFile, 'file-explorer');
@@ -156,6 +157,7 @@ export function showAddTabsMenu(
 	layout: VerticalTabLayout,
 	groupId: string,
 	actions: VerticalTabMenuActions,
+	titleOf: (key: string) => string,
 ): void {
 	const menu = new Menu();
 	// 顶层 tab 条目即「未分组且仍打开」的标签页，天然就是候选集
@@ -167,12 +169,12 @@ export function showAddTabsMenu(
 			item.setTitle(tr('没有可加入的标签页', 'No tabs to add')).setIcon('minus').setDisabled(true),
 		);
 	}
-	for (const path of candidates) {
+	for (const key of candidates) {
 		menu.addItem((item) =>
 			item
-				.setTitle(tabDisplayName(path))
-				.setIcon('file')
-				.onClick(() => actions.addTabToGroup(path, groupId)),
+				.setTitle(titleOf(key))
+				.setIcon(isViewTabKey(key) ? 'layout-template' : 'file')
+				.onClick(() => actions.addTabToGroup(key, groupId)),
 		);
 	}
 	menu.showAtMouseEvent(e);

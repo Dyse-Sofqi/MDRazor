@@ -11,9 +11,11 @@
  * 本模块只做数据换算（打开集合 / 顺序 / 归组 / 移动 / 关闭），不碰 DOM
  * （渲染与交互见 view/vertical-tabs-view.ts）。
  *
- * 「打开的标签页」一律经 tab-utils.getFileTabPath() 判定：侧边栏视图
+ * 「打开的标签页」一律经 tab-utils.getTabIdentity() 判定：侧边栏视图
  * （反向链接、笔记属性、大纲……）也带 state.file，但不是在主区域显示
- * 文件的标签页，不能混进标签页列表。
+ * 文件的标签页，不能混进标签页列表；而插件 / 核心自建的自定义视图
+ * （Graph、插件面板……）没有文件却有真实的标签页，用 `view:<viewType>`
+ * 作键一并收进来，不能再按「有没有文件」过滤。
  */
 
 import { type App, type WorkspaceLeaf, TFile } from 'obsidian';
@@ -23,10 +25,10 @@ import {
 	type VerticalTabGroupColor,
 	type VerticalTabLayoutEntry,
 } from '../../model/settings';
-import { getFileTabPath } from './tab-utils';
+import { getTabIdentity, isViewTabKey, type OpenTabIdentity } from './tab-utils';
 
 export { VERTICAL_TAB_GROUP_COLORS };
-export type { VerticalTabGroup, VerticalTabGroupColor, VerticalTabLayoutEntry };
+export type { VerticalTabGroup, VerticalTabGroupColor, VerticalTabLayoutEntry, OpenTabIdentity };
 
 /** 垂直标签页布局（持久化在插件设置里） */
 export interface VerticalTabLayout {
@@ -51,24 +53,29 @@ interface WorkspaceSplitNode {
 /*  工作区状态                                                         */
 /* ------------------------------------------------------------------ */
 
-/** 全部打开的文件路径（与顺序无关的集合） */
-export function getOpenFilePaths(app: App): Set<string> {
-	const paths = new Set<string>();
+/** 全部打开的主区标签页（键 → 身份），叶子遍历顺序 */
+export function getOpenTabs(app: App): Map<string, OpenTabIdentity> {
+	const tabs = new Map<string, OpenTabIdentity>();
 	app.workspace.iterateAllLeaves((leaf: WorkspaceLeaf) => {
-		const path = getFileTabPath(app, leaf);
-		if (path) paths.add(path);
+		const identity = getTabIdentity(app, leaf);
+		if (identity) tabs.set(identity.key, identity);
 	});
-	return paths;
+	return tabs;
+}
+
+/** 全部打开的标签页键（集合，与顺序无关） */
+export function getOpenTabKeys(app: App): Set<string> {
+	return new Set(getOpenTabs(app).keys());
 }
 
 /** 打开集合签名：集合没变就不必重建列表 DOM */
-export function openPathsKey(paths: Set<string>): string {
-	return [...paths].sort().join('\n');
+export function openKeysKey(keys: Iterable<string>): string {
+	return [...keys].sort().join('\n');
 }
 
-/** 打开的文件路径，按标签栏视觉顺序（从左到右）排列 */
-export function getOrderedOpenPaths(app: App): string[] {
-	const paths: string[] = [];
+/** 打开的标签页键，按标签栏视觉顺序（从左到右）排列 */
+export function getOrderedOpenKeys(app: App): string[] {
+	const keys: string[] = [];
 	const walk = (item: WorkspaceSplitNode | undefined): void => {
 		if (!item) return;
 		if (Array.isArray(item.children)) {
@@ -76,18 +83,18 @@ export function getOrderedOpenPaths(app: App): string[] {
 			return;
 		}
 		if ('view' in item) {
-			const path = getFileTabPath(app, item as unknown as WorkspaceLeaf);
-			if (path) paths.push(path);
+			const identity = getTabIdentity(app, item as unknown as WorkspaceLeaf);
+			if (identity) keys.push(identity.key);
 		}
 	};
 	walk(app.workspace.rootSplit as unknown as WorkspaceSplitNode);
-	return paths;
+	return keys;
 }
 
-/** 当前活动（正在显示）文件路径 */
-export function getActiveFilePath(app: App): string | null {
+/** 当前活动（正在显示）标签页的键 */
+export function getActiveTabKey(app: App): string | null {
 	const leaf = app.workspace.getMostRecentLeaf();
-	return leaf ? getFileTabPath(app, leaf) : null;
+	return leaf ? (getTabIdentity(app, leaf)?.key ?? null) : null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -124,7 +131,7 @@ export function layoutSignature(layout: VerticalTabLayout): string {
  */
 export function normalizeLayout(
 	layout: VerticalTabLayout,
-	openPaths: Set<string>,
+	openKeys: Set<string>,
 	workspaceOrder: string[],
 ): boolean {
 	let changed = false;
@@ -132,7 +139,7 @@ export function normalizeLayout(
 
 	for (const group of layout.groups) {
 		const kept = group.paths.filter((path) => {
-			if (!openPaths.has(path) || grouped.has(path)) return false;
+			if (!openKeys.has(path) || grouped.has(path)) return false;
 			grouped.add(path);
 			return true;
 		});
@@ -148,7 +155,7 @@ export function normalizeLayout(
 	const seenGroups = new Set<string>();
 	for (const entry of layout.layout) {
 		if (entry.type === 'tab') {
-			if (!openPaths.has(entry.path) || grouped.has(entry.path) || seenTabs.has(entry.path)) {
+			if (!openKeys.has(entry.path) || grouped.has(entry.path) || seenTabs.has(entry.path)) {
 				changed = true;
 				continue;
 			}
@@ -172,13 +179,13 @@ export function normalizeLayout(
 	}
 
 	const appendTab = (path: string): void => {
-		if (seenTabs.has(path) || grouped.has(path) || !openPaths.has(path)) return;
+		if (seenTabs.has(path) || grouped.has(path) || !openKeys.has(path)) return;
 		seenTabs.add(path);
 		nextEntries.push({ type: 'tab', path });
 		changed = true;
 	};
 	for (const path of workspaceOrder) appendTab(path);
-	for (const path of openPaths) appendTab(path);
+	for (const path of openKeys) appendTab(path);
 
 	if (
 		nextEntries.length !== layout.layout.length ||
@@ -303,65 +310,71 @@ export function moveGroup(layout: VerticalTabLayout, groupId: string, targetInde
 /* ------------------------------------------------------------------ */
 
 /** 关闭一个标签页；关闭的是活动标签页时按标签栏顺序聚焦上一个 */
-export function closeTab(app: App, path: string): void {
-	const orderedPaths = getOrderedOpenPaths(app);
-	const closedIndex = orderedPaths.indexOf(path);
-	const wasActive = getActiveFilePath(app) === path;
+export function closeTab(app: App, key: string): void {
+	const orderedKeys = getOrderedOpenKeys(app);
+	const closedIndex = orderedKeys.indexOf(key);
+	const wasActive = getActiveTabKey(app) === key;
 
 	app.workspace.iterateAllLeaves((leaf: WorkspaceLeaf) => {
-		if (getFileTabPath(app, leaf) === path) leaf.detach();
+		if (getTabIdentity(app, leaf)?.key === key) leaf.detach();
 	});
 
 	if (wasActive && closedIndex >= 0) {
 		const targetIdx =
-			closedIndex > 0 ? closedIndex - 1 : orderedPaths.length > 1 ? closedIndex + 1 : -1;
-		const prevPath = orderedPaths[targetIdx];
-		if (prevPath) openOrSwitchTab(app, prevPath);
+			closedIndex > 0 ? closedIndex - 1 : orderedKeys.length > 1 ? closedIndex + 1 : -1;
+		const prevKey = orderedKeys[targetIdx];
+		if (prevKey) openOrSwitchTab(app, prevKey);
 	}
 }
 
-/** 关闭除指定文件之外的所有文件标签页（顶栏标签菜单同款「关闭其他」） */
-export function closeOtherTabs(app: App, keepPath: string): void {
+/** 关闭除指定标签页之外的所有标签页（顶栏标签菜单同款「关闭其他」） */
+export function closeOtherTabs(app: App, keepKey: string): void {
 	app.workspace.iterateAllLeaves((leaf: WorkspaceLeaf) => {
-		const path = getFileTabPath(app, leaf);
-		if (path && path !== keepPath) leaf.detach();
+		const key = getTabIdentity(app, leaf)?.key;
+		if (key && key !== keepKey) leaf.detach();
 	});
 }
 
-/** 关闭排在指定文件之后的标签页（按标签栏视觉顺序，即「关闭右侧标签页」） */
-export function closeTabsAfter(app: App, path: string): void {
-	const ordered = getOrderedOpenPaths(app);
-	const index = ordered.indexOf(path);
+/** 关闭排在指定标签页之后的标签页（按标签栏视觉顺序，即「关闭右侧标签页」） */
+export function closeTabsAfter(app: App, key: string): void {
+	const ordered = getOrderedOpenKeys(app);
+	const index = ordered.indexOf(key);
 	if (index < 0) return;
 	const closing = new Set(ordered.slice(index + 1));
 	app.workspace.iterateAllLeaves((leaf: WorkspaceLeaf) => {
-		const current = getFileTabPath(app, leaf);
+		const current = getTabIdentity(app, leaf)?.key;
 		if (current && closing.has(current)) leaf.detach();
 	});
 }
 
 /** 批量关闭标签页（删除标签组时连带注销组内标签页） */
-export function closeTabs(app: App, paths: string[]): void {
-	if (paths.length === 0) return;
-	const closing = new Set(paths);
+export function closeTabs(app: App, keys: string[]): void {
+	if (keys.length === 0) return;
+	const closing = new Set(keys);
 	app.workspace.iterateAllLeaves((leaf: WorkspaceLeaf) => {
-		const path = getFileTabPath(app, leaf);
-		if (path && closing.has(path)) leaf.detach();
+		const key = getTabIdentity(app, leaf)?.key;
+		if (key && closing.has(key)) leaf.detach();
 	});
 }
 
-/** 已有标签页则跳转，否则在当前叶子打开（与 tab-enhancer.ts 行为一致） */
-export function openOrSwitchTab(app: App, path: string): void {
+/**
+ * 已有标签页则跳转，否则打开。
+ *
+ * 文件标签照旧走 openLinkText；自定义视图（`view:<viewType>`）背后没有文件，
+ * 被关掉后无法凭空重开（它的视图状态只有叶子自己知道），因此只在已存在时激活。
+ */
+export function openOrSwitchTab(app: App, key: string): void {
 	let existingLeaf: WorkspaceLeaf | null = null;
 	app.workspace.iterateAllLeaves((leaf: WorkspaceLeaf) => {
 		if (existingLeaf) return;
-		if (getFileTabPath(app, leaf) === path) existingLeaf = leaf;
+		if (getTabIdentity(app, leaf)?.key === key) existingLeaf = leaf;
 	});
 	if (existingLeaf) {
 		void app.workspace.setActiveLeaf(existingLeaf, { focus: true });
-	} else {
-		void app.workspace.openLinkText(path, '', false);
+		return;
 	}
+	if (isViewTabKey(key)) return;
+	void app.workspace.openLinkText(key, '', false);
 }
 
 /** 文件是否真实存在（右键菜单 / 打开前校验用） */
@@ -369,8 +382,3 @@ export function fileExists(app: App, path: string): boolean {
 	return app.vault.getAbstractFileByPath(path) instanceof TFile;
 }
 
-/** 标签页显示名：文件名去扩展名（与原生标签页一致） */
-export function tabDisplayName(path: string): string {
-	const name = path.split('/').pop() ?? path;
-	return name.replace(/\.[^/.]+$/, '');
-}

@@ -1,5 +1,15 @@
 ### Changelog
 
+**2.8.6** (2026-12-06) — Fixes Vertical Tabs dropping plugin / custom-view tabs: tabs with **no file behind them** (graph view, plugin panes…) are now listed too, clickable, closable and groupable
+
+**Fixed**
+
+- **Plugin / custom-view tabs no longer disappear** — Vertical Tabs only recognised leaves that *display a file*: views built by plugins or core (graph view, plugin panes) have no file, so `view.file` is empty and they were filtered out as "not a tab". Tab identity is now decoupled from the file path: file tabs keep using the path (rename-migratable, restorable across restarts), while file-less tabs are keyed by `view:<viewType>` with the title taken from the view's own display text (e.g. "Graph view") — also used as the hover label.
+- **Click / close / group / drag all covered** — these used to look leaves up by file path and now go through the tab key: clicking a view tab activates its leaf (a closed one is not "reopened", since there is no file to open), the close button detaches it, the context menu still offers close / close others / close to the right and the grouping items (the native "file menu" section only appears for file tabs), and drag-ordering plus group membership work and persist exactly as for files.
+- **Exclusions unchanged** — sidebar views (backlinks, outline, file explorer…), tabs inside popouts and empty leaves still stay out of the list.
+
+**Known trade-off** — Multiple tabs of the same view type collapse into one row (consistent with the existing "one row per file" model): clicking activates the first, closing closes them all. The leaf ID is not used as the key because it cannot be restored across restarts, which would lose group membership.
+
 **2.8.5** (2026-12-06) — Adds "Scale sidebar width proportionally": sidebar widths now scale with the window in proportion to the workspace (ratio recorded on drag · collapsed sidebars untouched · native drag feel intact), plus a new General toggle (on by default) and a configurable minimum width
 
 **New**

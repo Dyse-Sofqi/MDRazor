@@ -22,21 +22,22 @@ import {
 	closeTabs,
 	closeTabsAfter,
 	createGroup,
-	getActiveFilePath,
-	getOpenFilePaths,
-	getOrderedOpenPaths,
+	getActiveTabKey,
+	getOpenTabs,
+	getOrderedOpenKeys,
 	layoutSignature,
 	moveGroup,
 	moveTab,
 	normalizeLayout,
-	openPathsKey,
+	openKeysKey,
 	openOrSwitchTab,
 	suggestGroupColor,
 	suggestGroupName,
-	tabDisplayName,
+	type OpenTabIdentity,
 	type VerticalTabDropTarget,
 	type VerticalTabLayout,
 } from '../controller/tab-enhancer/vertical-tabs-data';
+import { isViewTabKey, tabNameFromPath } from '../controller/tab-enhancer/tab-utils';
 import { VerticalTabsDragController, type VerticalTabDragPayload } from './vertical-tabs-drag';
 import { VerticalTabGroupEditModal } from './vertical-tabs-group-modal';
 import {
@@ -58,9 +59,9 @@ export interface VerticalTabsHost {
 	persist(): void;
 }
 
-/** 滚动锚点：整表重建后按路径还原滚动位置 */
+/** 滚动锚点：整表重建后按标签页键还原滚动位置 */
 interface ScrollAnchor {
-	path: string | null;
+	key: string | null;
 	fallbackTop: number;
 }
 
@@ -71,8 +72,10 @@ export class VerticalTabsView extends ItemView {
 
 	/** 上次渲染的签名（打开集合 + 组结构） */
 	private lastKey: string | null = null;
-	/** 上次高亮的路径：活动叶子不是文件标签页（焦点在侧边栏等）时沿用 */
-	private lastActivePath: string | null = null;
+	/** 上次高亮的标签页键：活动叶子不是标签页（焦点在侧边栏等）时沿用 */
+	private lastActiveKey: string | null = null;
+	/** 本帧的标签页身份（键 → 身份），供标题 / 文件菜单判定使用 */
+	private tabs = new Map<string, OpenTabIdentity>();
 
 	/** 拖拽开始时的布局快照（取消拖拽时回滚） */
 	private dragSnapshot: VerticalTabLayout | null = null;
@@ -276,41 +279,51 @@ export class VerticalTabsView extends ItemView {
 		if (!this.listEl || !this.emptyEl) return;
 		const anchor = this.captureScrollAnchor();
 
-		const openPaths = getOpenFilePaths(this.app);
+		this.tabs = getOpenTabs(this.app);
+		const openKeys = new Set(this.tabs.keys());
 		const layout = this.readLayout();
-		if (normalizeLayout(layout, openPaths, getOrderedOpenPaths(this.app))) {
+		if (normalizeLayout(layout, openKeys, getOrderedOpenKeys(this.app))) {
 			this.writeLayout(layout);
 		}
-		this.lastKey = `${openPathsKey(openPaths)}|${layoutSignature(layout)}`;
+		this.lastKey = `${openKeysKey(openKeys)}|${layoutSignature(layout)}`;
 
-		const activePath = getActiveFilePath(this.app) ?? this.lastActivePath;
-		this.lastActivePath = activePath;
+		const activeKey = getActiveTabKey(this.app) ?? this.lastActiveKey;
+		this.lastActiveKey = activeKey;
 
 		this.listEl.empty();
-		const hasContent = openPaths.size > 0 || layout.groups.length > 0;
+		const hasContent = openKeys.size > 0 || layout.groups.length > 0;
 		this.listEl.toggleClass('mdr-vt-hidden', !hasContent);
 		this.emptyEl.toggleClass('mdr-vt-hidden', hasContent);
 		if (!hasContent) return;
 
 		for (const entry of layout.layout) {
 			if (entry.type === 'tab') {
-				this.listEl.appendChild(this.buildRow(entry.path, activePath));
+				this.listEl.appendChild(this.buildRow(entry.path, activeKey));
 				continue;
 			}
 			const group = layout.groups.find((item) => item.id === entry.id);
-			if (group) this.listEl.appendChild(this.buildGroup(group, activePath));
+			if (group) this.listEl.appendChild(this.buildGroup(group, activeKey));
 		}
 		this.restoreScrollAnchor(anchor);
 	}
 
-	private buildRow(path: string, activePath: string | null): HTMLElement {
+	/** 标签页显示名：优先视图自己的标题，文件标签退化为文件名 */
+	private titleOf(key: string): string {
+		const identity = this.tabs.get(key);
+		if (identity) return identity.title;
+		return isViewTabKey(key) ? key.slice(key.indexOf(':') + 1) : tabNameFromPath(key);
+	}
+
+	private buildRow(key: string, activeKey: string | null): HTMLElement {
 		const rowEl = createDiv({ cls: 'tree-item nav-file mdr-vt-tab' });
-		rowEl.setAttribute('data-path', path);
+		rowEl.setAttribute('data-tab-key', key);
 
 		const titleEl = rowEl.createDiv({ cls: 'tree-item-self is-clickable nav-file-title' });
-		if (path === activePath) titleEl.addClass('is-active');
-		titleEl.setAttribute('aria-label', path);
-		titleEl.createDiv({ cls: 'tree-item-inner nav-file-title-content', text: tabDisplayName(path) });
+		if (key === activeKey) titleEl.addClass('is-active');
+		// 文件标签的悬浮提示显示完整路径，自定义视图只显示标题（没有路径可言）
+		const identity = this.tabs.get(key);
+		titleEl.setAttribute('aria-label', identity?.path ?? this.titleOf(key));
+		titleEl.createDiv({ cls: 'tree-item-inner nav-file-title-content', text: this.titleOf(key) });
 
 		const closeEl = titleEl.createSpan({ cls: 'mdr-vertical-tab-close' });
 		closeEl.setAttribute('aria-label', tr('关闭标签页', 'Close tab'));
@@ -323,7 +336,7 @@ export class VerticalTabsView extends ItemView {
 	 * 出现「+（把未分组标签页加进来）」与「✎（改名称/颜色）」；组内标签左侧
 	 * 由一条同色竖线串起来。
 	 */
-	private buildGroup(group: VerticalTabLayout['groups'][number], activePath: string | null): HTMLElement {
+	private buildGroup(group: VerticalTabLayout['groups'][number], activeKey: string | null): HTMLElement {
 		const groupEl = createDiv({ cls: 'mdr-vt-group' });
 		groupEl.setAttribute('data-group-id', group.id);
 		groupEl.setAttribute('data-color', group.color);
@@ -365,19 +378,19 @@ export class VerticalTabsView extends ItemView {
 			});
 			return groupEl;
 		}
-		for (const path of group.paths) bodyEl.appendChild(this.buildRow(path, activePath));
+		for (const key of group.paths) bodyEl.appendChild(this.buildRow(key, activeKey));
 		return groupEl;
 	}
 
-	private applyHighlight(path: string | null): void {
+	private applyHighlight(key: string | null): void {
 		if (!this.listEl) return;
 		this.listEl
 			.querySelector<HTMLElement>('.nav-file-title.is-active')
 			?.classList.remove('is-active');
-		this.lastActivePath = path;
-		if (!path) return;
+		this.lastActiveKey = key;
+		if (!key) return;
 		this.listEl
-			.querySelector<HTMLElement>(`.mdr-vt-tab[data-path="${CSS.escape(path)}"] > .nav-file-title`)
+			.querySelector<HTMLElement>(`.mdr-vt-tab[data-tab-key="${CSS.escape(key)}"] > .nav-file-title`)
 			?.classList.add('is-active');
 	}
 
@@ -386,11 +399,11 @@ export class VerticalTabsView extends ItemView {
 	/* ------------------------------------------------------------------ */
 
 	private onLeafChange(): void {
-		const openPaths = getOpenFilePaths(this.app);
-		const key = `${openPathsKey(openPaths)}|${layoutSignature(this.readLayout())}`;
+		const tabs = getOpenTabs(this.app);
+		const key = `${openKeysKey(tabs.keys())}|${layoutSignature(this.readLayout())}`;
 		if (key === this.lastKey && this.listEl) {
 			// 只是切换活动标签页 / 焦点落到侧栏：更新高亮即可，不重建
-			this.applyHighlight(getActiveFilePath(this.app) ?? this.lastActivePath);
+			this.applyHighlight(getActiveTabKey(this.app) ?? this.lastActiveKey);
 			return;
 		}
 		this.scheduleRefresh();
@@ -461,9 +474,9 @@ export class VerticalTabsView extends ItemView {
 		if (closeEl) {
 			e.preventDefault();
 			e.stopPropagation();
-			const path = closeEl.closest<HTMLElement>('.mdr-vt-tab')?.getAttribute('data-path');
-			if (path) {
-				closeTab(this.app, path);
+			const key = closeEl.closest<HTMLElement>('.mdr-vt-tab')?.getAttribute('data-tab-key');
+			if (key) {
+				closeTab(this.app, key);
 				this.scheduleRefresh();
 			}
 			return;
@@ -477,7 +490,9 @@ export class VerticalTabsView extends ItemView {
 			const groupId = actionEl.closest<HTMLElement>('.mdr-vt-group')?.getAttribute('data-group-id');
 			if (!groupId) return;
 			if (actionEl.getAttribute('data-group-action') === 'add') {
-				showAddTabsMenu(e, this.readLayout(), groupId, this.menuActions);
+				showAddTabsMenu(e, this.readLayout(), groupId, this.menuActions, (k) =>
+					this.titleOf(k),
+				);
 			} else {
 				this.editGroup(groupId);
 			}
@@ -496,13 +511,15 @@ export class VerticalTabsView extends ItemView {
 		}
 
 		const rowEl = target.closest<HTMLElement>('.mdr-vt-tab');
-		const path = rowEl?.getAttribute('data-path');
-		if (!path) return;
+		const key = rowEl?.getAttribute('data-tab-key');
+		if (!key) return;
 		if (newTab || e.ctrlKey || e.metaKey) {
-			void this.app.workspace.openLinkText(path, '', 'tab');
+			// 文件标签可以再开一个同名标签页；自定义视图没有文件可开，只能切过去
+			if (isViewTabKey(key)) openOrSwitchTab(this.app, key);
+			else void this.app.workspace.openLinkText(key, '', 'tab');
 		} else {
-			openOrSwitchTab(this.app, path);
-			this.applyHighlight(path);
+			openOrSwitchTab(this.app, key);
+			this.applyHighlight(key);
 		}
 	}
 
@@ -517,9 +534,9 @@ export class VerticalTabsView extends ItemView {
 		e.stopPropagation();
 
 		const rowEl = target.closest<HTMLElement>('.mdr-vt-tab');
-		const path = rowEl?.getAttribute('data-path');
-		if (path) {
-			showTabContextMenu(e, this.app, this.readLayout(), path, this.menuActions);
+		const key = rowEl?.getAttribute('data-tab-key');
+		if (key) {
+			showTabContextMenu(e, this.app, this.readLayout(), key, this.menuActions);
 			return;
 		}
 		const groupId = target
@@ -537,31 +554,31 @@ export class VerticalTabsView extends ItemView {
 
 	/** 菜单动作全部回到视图方法上 */
 	private readonly menuActions: VerticalTabMenuActions = {
-		createGroupWith: (paths: string[]) => this.createGroupWith(paths),
-		moveIntoTarget: (path: string, groupId: string | null) => this.moveIntoTarget(path, groupId),
+		createGroupWith: (keys: string[]) => this.createGroupWith(keys),
+		moveIntoTarget: (key: string, groupId: string | null) => this.moveIntoTarget(key, groupId),
 		editGroup: (groupId: string) => this.editGroup(groupId),
 		ungroup: (groupId: string) => this.ungroup(groupId),
 		deleteGroup: (groupId: string) => this.deleteGroup(groupId),
-		closeTabAt: (path: string) => {
-			closeTab(this.app, path);
+		closeTabAt: (key: string) => {
+			closeTab(this.app, key);
 			this.scheduleRefresh();
 		},
-		closeOthers: (path: string) => {
-			closeOtherTabs(this.app, path);
+		closeOthers: (key: string) => {
+			closeOtherTabs(this.app, key);
 			this.scheduleRefresh();
 		},
-		closeAfter: (path: string) => {
-			closeTabsAfter(this.app, path);
+		closeAfter: (key: string) => {
+			closeTabsAfter(this.app, key);
 			this.scheduleRefresh();
 		},
-		addTabToGroup: (path: string, groupId: string) => this.moveIntoTarget(path, groupId),
+		addTabToGroup: (key: string, groupId: string) => this.moveIntoTarget(key, groupId),
 	};
 
 	/* ------------------------------------------------------------------ */
 	/*  标签组操作                                                         */
 	/* ------------------------------------------------------------------ */
 
-	private createGroupWith(paths: string[]): void {
+	private createGroupWith(keys: string[]): void {
 		const layout = this.readLayout();
 		const group = createGroup(
 			suggestGroupName(layout.groups, tr('标签组', 'Tab group')),
@@ -571,14 +588,14 @@ export class VerticalTabsView extends ItemView {
 		layout.groups.push(group);
 		// 组作为一个顶层条目追加到末尾（与标签页同级，可再拖动排序）
 		layout.layout.push({ type: 'group', id: group.id });
-		for (const path of paths) {
-			moveTab(layout, path, { kind: 'group', groupId: group.id, index: group.paths.length });
+		for (const key of keys) {
+			moveTab(layout, key, { kind: 'group', groupId: group.id, index: group.paths.length });
 		}
 		this.writeLayout(layout);
 		this.renderNow();
 	}
 
-	private moveIntoTarget(path: string, groupId: string | null): void {
+	private moveIntoTarget(key: string, groupId: string | null): void {
 		const layout = this.readLayout();
 		const target = groupId
 			? {
@@ -587,7 +604,7 @@ export class VerticalTabsView extends ItemView {
 					index: layout.groups.find((group) => group.id === groupId)?.paths.length ?? 0,
 				}
 			: { kind: 'top' as const, index: layout.layout.length };
-		moveTab(layout, path, target);
+		moveTab(layout, key, target);
 		this.writeLayout(layout);
 		this.renderNow();
 	}
@@ -658,9 +675,9 @@ export class VerticalTabsView extends ItemView {
 	 */
 	private activateDragSource(payload: VerticalTabDragPayload): void {
 		if (payload.kind !== 'tab') return;
-		if (getActiveFilePath(this.app) === payload.path) return;
-		openOrSwitchTab(this.app, payload.path);
-		this.applyHighlight(payload.path);
+		if (getActiveTabKey(this.app) === payload.key) return;
+		openOrSwitchTab(this.app, payload.key);
+		this.applyHighlight(payload.key);
 	}
 
 	/**
@@ -670,7 +687,7 @@ export class VerticalTabsView extends ItemView {
 	private applyLiveMove(payload: VerticalTabDragPayload, plan: VerticalTabDropTarget): void {
 		const layout = this.readLayout();
 		if (payload.kind === 'tab') {
-			moveTab(layout, payload.path, plan);
+			moveTab(layout, payload.key, plan);
 		} else if (plan.kind === 'top') {
 			moveGroup(layout, payload.groupId, plan.index);
 		} else {
@@ -710,23 +727,23 @@ export class VerticalTabsView extends ItemView {
 		if (!list) return null;
 		const top = list.scrollTop;
 		const listTop = list.getBoundingClientRect().top;
-		let path: string | null = null;
+		let key: string | null = null;
 		for (const el of Array.from(list.querySelectorAll<HTMLElement>('.mdr-vt-tab'))) {
 			const rect = el.getBoundingClientRect();
 			if (rect.height === 0) continue;
 			const elTop = rect.top - listTop + top;
-			if (elTop <= top + 1) path = el.getAttribute('data-path');
+			if (elTop <= top + 1) key = el.getAttribute('data-tab-key');
 			else break;
 		}
-		return { path, fallbackTop: top };
+		return { key, fallbackTop: top };
 	}
 
 	private restoreScrollAnchor(anchor: ScrollAnchor | null): void {
 		const list = this.listEl;
 		if (!anchor || !list) return;
-		if (anchor.path) {
+		if (anchor.key) {
 			const el = list.querySelector<HTMLElement>(
-				`.mdr-vt-tab[data-path="${CSS.escape(anchor.path)}"]`,
+				`.mdr-vt-tab[data-tab-key="${CSS.escape(anchor.key)}"]`,
 			);
 			if (el) {
 				list.scrollTop =
