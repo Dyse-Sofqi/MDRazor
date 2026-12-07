@@ -120,6 +120,10 @@ export interface MDRazorSettings {
 	showWhitespace: boolean;
 
 	// ── 标签页 (controller/tab-enhancer/) ──
+	/** 文件列表关闭按钮：给「已有打开标签页」的文件行显示关闭符号（×），点击
+	 *  直接关闭该标签页。2.8.1 及以前由垂直标签页一并注入文件列表，2.8.2 改为
+	 *  独立侧边栏视图时随之移除，本项单独恢复该行为 */
+	fileListCloseButton: boolean;
 	tabEnhancerDefaultOpen: boolean;
 	tabEnhancerOpenLink: boolean;
 	tabEnhancerOpenBookmark: boolean;
@@ -309,6 +313,7 @@ export const DEFAULT_SETTINGS: MDRazorSettings = {
 	showDirFileCount: true,
 	dirFileCountDirectOnly: true,
 	showWhitespace: false,
+	fileListCloseButton: true,
 	tabEnhancerDefaultOpen: true,
 	tabEnhancerOpenLink: true,
 	tabEnhancerOpenBookmark: true,

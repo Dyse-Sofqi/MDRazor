@@ -1,5 +1,22 @@
 ### Changelog
 
+**2.8.7** (2026-12-07) — Close buttons for open tabs are back in the file explorer (they disappeared when Vertical Tabs became a standalone view in 2.8.2 and are now restored behind their own toggle), with the injection-time list jump fixed; Vertical Tabs no longer shows a scrollbar when the list overflows
+
+**New**
+
+- **Close buttons in the file list (on by default)** — File-explorer rows whose tab is already open get the close (×) symbol again; clicking it closes that tab, and closing the active tab focuses the previous one exactly like the native tab bar. A new "Close Buttons in the File List" toggle under Settings → Tabs turns it off and restores the native file list. Up to 2.8.1 this button was injected into the file explorer by Vertical Tabs and was removed in 2.8.2 together with "the file explorer returns to native behaviour" when Vertical Tabs became a standalone sidebar view; it now lives in its own module and no longer depends on the Vertical Tabs toggle.
+
+**Fixed**
+
+- **File list jumping when opening / closing a tab** — Three causes: ① `layout-change` used to tear down and re-inject every close button unconditionally, yet opening / closing tabs and switching the active leaf all fire it (the file-explorer container itself is unchanged), so the whole column of × disappeared and came back, changing row text width twice; a still-connected container now only gets an incremental sync, and the observer is re-attached only when the container is really destroyed and rebuilt. ② The shared close-button style carries `padding: 2px` and is block-level flex, making that row 4px taller than its neighbours, so every row below shifted the moment a button was injected or removed; the file-list variant is pinned to `1em × 1em`, `padding: 0` and `inline-flex` so it never takes part in row-height calculation. ③ The full re-scan debounce dropped from 100 ms to 0 (same-round `file-open` + `layout-change` are still merged), the observer patches new and recycled rows immediately, and a click removes the symbol before closing the tab — no more "symbol appears / disappears one step late" flicker.
+- **Close symbol hugging the right edge** — Themes such as Ethereal flatten the nav row's right padding to nearly zero, so row padding alone provides no gap and the × sat right against the card edge; the file-list button now carries its own 6px right margin, visually balancing the left text inset.
+- **Scrollbar in Vertical Tabs** — When the list overflows, the classic Windows scrollbar really does take a dozen-plus pixels: it eats the list's right padding, narrows the tab rows, makes row width differ between the scrollbar-present and scrollbar-absent states, and pushes the rounded capsules against it. The scrollbar is now hidden (`scrollbar-width: none` plus a zero-width `::-webkit-scrollbar`, and any theme-provided `scrollbar-gutter` is cleared) so layout width stays constant; wheel, trackpad and drag-to-edge auto-scrolling all still work — only the bar itself is gone.
+
+**Implementation**
+
+- New `controller/tab-enhancer/file-list-close.ts`: a MutationObserver patches incrementally (the file explorer's virtual scroller recycles row nodes, so a rewritten `data-path` retargets the button), row-level changes are patched immediately while event-level ones (`layout-change` / `file-open` / `rename` / `delete`) coalesce into one full re-scan, and the open-set cache is invalidated by those events. The button reuses the existing `.mdr-vertical-tab-close` styling, and the existing "skip this class" checks in `tab-enhancer` / `dir-focus` keep a × click from being treated as open / switch. `data-path` is only written when it actually changes — `setAttribute` produces a mutation even for an identical value, which would feed the observer its own output.
+- Settings gains `fileListCloseButton` (on by default, Tabs panel) and `fileListCloseRefresher.refresh()`, applied right after `saveSettings` with no restart needed.
+
 **2.8.6** (2026-12-06) — Fixes Vertical Tabs dropping plugin / custom-view tabs: tabs with **no file behind them** (graph view, plugin panes…) are now listed too, clickable, closable and groupable
 
 **Fixed**

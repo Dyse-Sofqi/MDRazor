@@ -35,6 +35,7 @@ import {
 } from './list-enhancer/delete-empty-lines';
 import { typewriterConfig, createTypewriterExtension, registerTypewriterCommand } from './typewriter/typewriter';
 import { registerTabEnhancer } from './tab-enhancer/tab-enhancer';
+import { registerFileListClose, type FileListCloseControl } from './tab-enhancer/file-list-close';
 import { registerLinkOpener } from './tab-enhancer/link-opener';
 import { registerBookmarkOpener } from './tab-enhancer/bookmark-opener';
 import { registerVerticalTabs } from './tab-enhancer/vertical-tabs';
@@ -113,6 +114,9 @@ export default class MDRazorPlugin extends Plugin {
 
 	/** 目录文件计数强制刷新 */
 	dirFileCountRefresher!: { forceRefresh: () => void };
+
+	/** 文件列表关闭按钮（设置开关变化时重扫） */
+	fileListCloseRefresher!: FileListCloseControl;
 
 	/** 垂直标签页管理（命令 / 设置面板调用） */
 	verticalTabsManager!: VerticalTabsManager;
@@ -293,6 +297,11 @@ export default class MDRazorPlugin extends Plugin {
 
 		// 注册标签页（文件列表点击 → 已有标签页则跳转）
 		registerTabEnhancer(this, () => this.settings.tabEnhancerDefaultOpen);
+		// 注册文件列表关闭按钮（已打开标签页的文件行显示 ×，点击即关闭）
+		this.fileListCloseRefresher = registerFileListClose(
+			this,
+			() => this.settings.fileListCloseButton,
+		);
 		// 注册链接打开增强（文档内双链 → 已有标签页则跳转）
 		registerLinkOpener(this, () => this.settings.tabEnhancerOpenLink);
 		// 注册书签打开增强（书签文件 → 已有标签页则跳转）
@@ -456,6 +465,11 @@ export default class MDRazorPlugin extends Plugin {
 			this.dirFileCountRefresher?.forceRefresh();
 		} catch (e) {
 			console.error('[MDRazor] 目录文件计数刷新失败', e);
+		}
+		try {
+			this.fileListCloseRefresher?.refresh();
+		} catch (e) {
+			console.error('[MDRazor] 文件列表关闭按钮刷新失败', e);
 		}
 	}
 

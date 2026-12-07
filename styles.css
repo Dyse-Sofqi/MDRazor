@@ -216,6 +216,25 @@ body.mdrazor-hide-tab-bar .workspace-split.mod-root .workspace-tab-header-contai
 }
 
 /*
+ * 文件列表里的关闭符号（.mdr-file-list-close 与垂直标签页共用上面的外观）。
+ *
+ * 尺寸必须锁在 1em 且不带内边距：共用样式里的 padding: 2px 会让这一行比邻行
+ * 高 4px，打开 / 关闭标签页、按钮注入或移除时，下面所有行整体上下挪动 ——
+ * 观感就是文件列表「跳一下」。1em 只有字号大小，永远小于行高，不参与行高计算。
+ *
+ * 右侧留白要自带：主题（如 Ethereal）常把导航行的 padding-right 压到 0 附近，
+ * 靠行内边距撑不出间距，× 会直接贴在卡片边缘。margin-right 用固定 6px，
+ * 与行本身的 padding 叠加后左右留白接近。
+ */
+.nav-file-title > .mdr-file-list-close {
+	display: inline-flex;
+	height: 1em;
+	width: 1em;
+	padding: 0;
+	margin-right: 6px;
+}
+
+/*
  * 垂直标签页：独立的左侧边栏视图（不再注入文件列表）。
  * 列表复用原生的 .nav-files-container / .tree-item 类名，主题样式自动继承；
  * 根容器撑满视图高度，列表自己滚动。
@@ -248,6 +267,26 @@ body.mdrazor-hide-tab-bar .workspace-split.mod-root .workspace-tab-header-contai
 	   主题/片段没定义时退回 Obsidian 的常规值 */
 	padding-inline: var(--mdr-vt-list-pad-start, var(--size-4-3))
 		var(--mdr-vt-list-pad-end, var(--size-4-3));
+}
+
+/*
+ * 标签页多到需要滚动时不显示滚动条。
+ *
+ * Windows 上是经典滚动条，会实打实占掉十几像素：列表右内边距被它吃掉，标签行
+ * 随之变窄、右边缘忽宽忽窄（有没有滚动条两种情况宽度不一致），既不美观也会让
+ * 行的圆角胶囊贴到滚动条上。隐藏后布局宽度恒定，滚轮 / 触控板 / 拖拽时的边缘
+ * 自动滚动都不受影响（滚动能力保留，只是不画条）。
+ */
+.mdr-vt-list {
+	scrollbar-width: none;
+	/* 主题若用 scrollbar-gutter: stable 预留滚动条槽位，隐藏后仍会空出一条白边 */
+	scrollbar-gutter: auto;
+	overscroll-behavior: contain;
+}
+.mdr-vt-list::-webkit-scrollbar {
+	width: 0;
+	height: 0;
+	display: none;
 }
 
 /* 标签行的文字贴左：不再照抄文件列表行的 24px 内边距（那些空间本来是留给文件

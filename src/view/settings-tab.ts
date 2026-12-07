@@ -830,6 +830,24 @@ export class MDRazorSettingTab extends PluginSettingTab {
 					}),
 			);
 
+		// 文件列表里「已有打开标签页」的文件行显示关闭符号
+		new Setting(panel)
+			.setName(tr('文件列表显示关闭按钮', 'Close Buttons in the File List'))
+			.setDesc(
+				tr(
+					'给文件列表中已打开标签页的文件显示关闭符号（×），点击即关闭该标签页；关闭该项后文件列表恢复原生外观',
+					'Shows a close (×) button on file-list entries whose tab is already open; click it to close that tab. Turning this off restores the native file list.',
+				),
+			)
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.fileListCloseButton)
+					.onChange(async (value) => {
+						this.plugin.settings.fileListCloseButton = value;
+						await this.plugin.saveSettings();
+					}),
+			);
+
 		new Setting(panel)
 			.setName(tr('垂直标签页', 'Vertical Tabs'))
 			.setDesc(
