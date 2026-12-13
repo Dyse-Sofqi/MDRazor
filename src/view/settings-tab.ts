@@ -4,8 +4,8 @@
  * 在 Obsidian 设置中渲染 MDRazor 配置 UI。
  * 純 UI 層，不包含資料定義或業務邏輯。
  *
- * 八大功能模块以标签页形式展示：通用 / 隐藏样式 / 列表增强 / 标签页 /
- * 左功能区 / 状态栏 / 右键菜单 / 懒加载。当前激活标签页在插件生命周期内记忆。
+ * 九大功能模块以标签页形式展示：通用 / 隐藏样式 / 列表增强 / 标签页 /
+ * 左功能区 / 文件列表 / 状态栏 / 右键菜单 / 懒加载。当前激活标签页在插件生命周期内记忆。
  */
 
 import { App, PluginSettingTab, Setting } from 'obsidian';
@@ -97,6 +97,7 @@ export class MDRazorSettingTab extends PluginSettingTab {
 				tr('列表增强', 'List Enhancement'),
 				tr('标签页', 'Tabs'),
 				tr('左功能区', 'Left Ribbon'),
+				tr('文件列表', 'File Explorer'),
 				tr('状态栏', 'Status Bar'),
 				tr('右键菜单', 'Context Menu'),
 				tr('懒加载', 'Lazy Load'),
@@ -107,8 +108,9 @@ export class MDRazorSettingTab extends PluginSettingTab {
 				else if (index === 2) this.buildListSection(panel);
 				else if (index === 3) this.buildTabSection(panel);
 				else if (index === 4) this.buildRibbonSection(panel);
-				else if (index === 5) this.buildStatusSection(panel);
-				else if (index === 6) this.buildContextMenuSection(panel);
+				else if (index === 5) this.buildFileExplorerSection(panel);
+				else if (index === 6) this.buildStatusSection(panel);
+				else if (index === 7) this.buildContextMenuSection(panel);
 				else this.buildLazyLoadSection(panel);
 			},
 		);
@@ -391,6 +393,24 @@ export class MDRazorSettingTab extends PluginSettingTab {
 
 		ribbonCustomizationEl = panel.createDiv({ cls: 'mdrazor-ribbon-customization' });
 		renderRibbonCustomization(ribbonCustomizationEl, this.plugin);
+	}
+
+	/* ------------------------------------------------------------------ */
+	/*  文件列表顶部工具栏                                                 */
+	/* ------------------------------------------------------------------ */
+
+	private buildFileExplorerSection(panel: HTMLElement): void {
+		new Setting(panel)
+			.setName(tr('文件列表顶部按钮栏', 'File Explorer Toolbar'))
+			.setDesc(
+				tr(
+					'把 Obsidian 原生命令或插件命令添加为文件列表（左侧 File Explorer）顶部的图标按钮：新建笔记、新建文件夹、排序那一排的最右侧。适合「隐藏文件夹」「切换工作区」这类与文件管理强相关的命令 —— 放在这里比放最左侧功能区更顺手，也就不必再为这一个位置单独装 Commander 之类的插件。下方「隐藏命令」可隐藏或拖拽排序这一排的原生按钮，效果与左功能区一致',
+					'Add native Obsidian or plugin commands as icon buttons at the right end of the file explorer (left sidebar) toolbar — the row holding "New note", "New folder" and "Sort". Ideal for file-management commands such as "hide folders" or workspace switching: closer to the file tree than the far-left ribbon, so no extra Commander-style plugin is needed for this one spot. The "Hidden Commands" list below can hide or drag-reorder the native buttons of that row, exactly like the left ribbon.',
+				),
+			);
+
+		const fileExplorerCmdEl = panel.createDiv({ cls: 'mdrazor-ribbon-customization' });
+		renderCommandSurfaceSettings(fileExplorerCmdEl, this.plugin, 'fileExplorer');
 	}
 
 	/* ------------------------------------------------------------------ */

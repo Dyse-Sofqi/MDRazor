@@ -7,10 +7,10 @@
  *   - 管理功能区命令（自定义 / 插件注册 / Obsidian 原生）的显示与隐藏
  */
 
-import { Notice } from 'obsidian';
 import { tr } from '../../i18n';
 import type MDRazorPlugin from '../main';
 import type { CustomRibbonCommand } from '../../model/settings';
+import { listAppCommands, runCommand, type AppCommandInfo } from '../shared/execute-command';
 
 /** 标记自定义命令 ribbon 元素的属性名 */
 const CUSTOM_ATTR = 'data-mdrazor-custom-id';
@@ -40,14 +40,7 @@ export interface RibbonManager {
 	setHidden(key: string, hidden: boolean): Promise<void>;
 	getCustomCommands(): CustomRibbonCommand[];
 	/** 获取当前 Obsidian 已注册的全部命令（含原生与插件命令） */
-	getCommands(): Array<{ id: string; name: string; icon?: string }>;
-}
-
-/** 内部命令管理器结构（Obsidian 未公开，但社区插件广泛使用） */
-interface CommandsInternal {
-	commands?: Record<string, { id: string; name: string; icon?: string }>;
-	executeCommandById?: (id: string) => unknown;
-	findCommand?: (id: string) => unknown;
+	getCommands(): AppCommandInfo[];
 }
 
 /** Obsidian workspace.leftRibbon.items 中的单个条目结构 */
@@ -75,47 +68,9 @@ export function registerRibbonManager(plugin: MDRazorPlugin): RibbonManager {
 		return leftRibbon?.items ?? [];
 	};
 
-	const getCommands = (): Array<{ id: string; name: string; icon?: string }> => {
-		const commands = (plugin.app as unknown as { commands?: CommandsInternal }).commands;
-		if (!commands?.commands) return [];
-		return Object.values(commands.commands)
-			.filter((c): c is { id: string; name: string; icon?: string } => Boolean(c?.id && c?.name))
-			.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
-	};
+	const getCommands = (): AppCommandInfo[] => listAppCommands(plugin.app);
 
-	const executeCommand = async (commandId: string): Promise<void> => {
-		const commands = (plugin.app as unknown as { commands?: CommandsInternal }).commands;
-		if (!commands?.executeCommandById) {
-			new Notice(tr('无法执行命令：当前 Obsidian 版本不支持', 'Unable to execute command in this Obsidian version'));
-			return;
-		}
-		try {
-			// executeCommandById 对「命令不存在」与「回调抛错」**都**返回 false
-			//（asar 实证：findCommand 是纯 id 查表 `this.commands[id]`，而
-			// executeCommand 内部 catch 掉回调异常后返回 false），只看返回值会把
-			// 两者混为一谈。故先用 findCommand 判定存在性：
-			//   不存在 → 明确提示「命令不存在」——这正是「命令被改名 / 插件被卸载」
-			//   的典型症状，也是本次修复前会**永久静默失效**的那一类（例：style-tuner
-			//   1.1.x 把命令 id `show-style-tuner-leaf` 改成 `show-view`）；
-			//   存在但返回 false → 才是真正的「执行命令失败」。
-			if (typeof commands.findCommand === 'function' && !commands.findCommand(commandId)) {
-				console.error('MDRazor: command not found', commandId);
-				new Notice(
-					tr('命令不存在（可能来自已改名或卸载的插件）：', 'Command not found (renamed or removed plugin?): ') +
-						commandId,
-				);
-				return;
-			}
-			const executed = await commands.executeCommandById(commandId);
-			if (executed === false) {
-				console.error('MDRazor: command failed to run', commandId);
-				new Notice(tr('执行命令失败', 'Failed to execute command'));
-			}
-		} catch (e) {
-			console.error('MDRazor: failed to execute ribbon command', commandId, e);
-			new Notice(tr('执行命令失败', 'Failed to execute command'));
-		}
-	};
+	const executeCommand = (commandId: string): Promise<void> => runCommand(plugin.app, commandId);
 
 	const isHidden = (key: string): boolean =>
 		Boolean(plugin.settings.hiddenRibbonCommands?.[key]);

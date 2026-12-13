@@ -48,6 +48,7 @@ import { registerRibbonManager } from './ribbon-manager/ribbon-manager';
 import type { RibbonManager } from './ribbon-manager/ribbon-manager';
 import { registerCommandSurfaceManager } from './command-surface/command-surface';
 import type { SurfaceCommandManager } from './command-surface/command-surface';
+import { registerFileExplorerButtons, type FileExplorerButtonsManager } from './file-explorer-buttons/file-explorer-buttons';
 import { registerStatusBarEnhancer } from './status-bar-enhancer/status-bar-enhancer';
 import { registerSidebarToggle } from './status-bar-enhancer/sidebar-toggle';
 import { registerFormatToggle } from './status-bar-enhancer/format-toggle';
@@ -99,6 +100,9 @@ export default class MDRazorPlugin extends Plugin {
 
 	/** 右键菜单自定义命令 / 隐藏命令管理 */
 	contextMenuCommandManager!: SurfaceCommandManager;
+
+	/** 文件列表顶部按钮栏自定义命令 / 隐藏命令管理 */
+	fileExplorerCommandManager!: FileExplorerButtonsManager;
 
 	/** 状态栏控制 */
 	statusBarEnhancer!: { addButton: () => void; removeButton: () => void };
@@ -162,6 +166,9 @@ export default class MDRazorPlugin extends Plugin {
 		// 注册状态栏 / 右键菜单共用命令管理
 		this.statusBarCommandManager = registerCommandSurfaceManager(this, 'statusBar');
 		this.contextMenuCommandManager = registerCommandSurfaceManager(this, 'contextMenu');
+
+		// 注册文件列表顶部按钮栏（注入自定义命令 + 原生按钮显隐 / 排序）
+		this.fileExplorerCommandManager = registerFileExplorerButtons(this);
 
 		// 注册设置面板（Obsidian PluginSettingTab）
 		this.settingTab = new MDRazorSettingTab(this.app, this);
@@ -421,6 +428,8 @@ export default class MDRazorPlugin extends Plugin {
 		applyHideTopTabBar(this.app, false);
 		// 摘掉注入到各视图标题栏里的按钮（视图本身不会被销毁，需要自己清理）
 		this.viewHeaderToggle?.destroy();
+		// 摘掉注入到文件列表顶部按钮栏的自定义按钮并撤销隐藏类
+		this.fileExplorerCommandManager?.destroy();
 	}
 
 	/**

@@ -6,12 +6,22 @@
  *   - 右键菜单：可添加自定义编辑器右键菜单项，可隐藏/排序自定义菜单项
  */
 
-import { Menu, MenuItem, Notice, setIcon } from 'obsidian';
+import { Menu, MenuItem, setIcon } from 'obsidian';
 import { tr } from '../../i18n';
 import type MDRazorPlugin from '../main';
 import type { CustomRibbonCommand } from '../../model/settings';
+import { listAppCommands, runCommand, type AppCommandInfo } from '../shared/execute-command';
 
-export type CommandSurface = 'statusBar' | 'contextMenu';
+/**
+ * 支持「自定义命令 / 隐藏命令」的命令面板位置。
+ *
+ * `fileExplorer` 由 file-explorer-buttons 模块实现（同一套设置界面 / 向导），
+ * 本文件只负责 `statusBar` 与 `contextMenu` 两处常驻面板。
+ */
+export type CommandSurface = 'statusBar' | 'contextMenu' | 'fileExplorer';
+
+/** 由本文件（registerCommandSurfaceManager）实现的常驻面板 */
+export type BuiltinCommandSurface = 'statusBar' | 'contextMenu';
 
 export interface SurfaceItemInfo {
 	key: string;
@@ -34,13 +44,7 @@ export interface SurfaceCommandManager {
 	reorderSurfaceItem(draggedKey: string, targetKey: string, after: boolean): Promise<void>;
 	setHidden(key: string, hidden: boolean): Promise<void>;
 	getCustomCommands(): CustomRibbonCommand[];
-	getCommands(): Array<{ id: string; name: string; icon?: string }>;
-}
-
-interface CommandsInternal {
-	commands?: Record<string, { id: string; name: string; icon?: string }>;
-	executeCommandById?: (id: string) => unknown;
-	findCommand?: (id: string) => unknown;
+	getCommands(): AppCommandInfo[];
 }
 
 const SIBLING_FOLD_KEY = 'context:mdrazor-sibling-fold';
@@ -51,7 +55,7 @@ function genId(): string {
 
 export function registerCommandSurfaceManager(
 	plugin: MDRazorPlugin,
-	surface: CommandSurface,
+	surface: BuiltinCommandSurface,
 ): SurfaceCommandManager {
 	const customEls = new Map<string, HTMLElement>();
 	const knownContextMenuItems: Array<{ key: string; name: string; icon: string; section?: string }> = [];
@@ -117,42 +121,9 @@ export function registerCommandSurfaceManager(
 	};
 
 
-	const getCommands = (): Array<{ id: string; name: string; icon?: string }> => {
-		const commands = (plugin.app as unknown as { commands?: CommandsInternal }).commands;
-		if (!commands?.commands) return [];
-		return Object.values(commands.commands)
-			.filter((c): c is { id: string; name: string; icon?: string } => Boolean(c?.id && c?.name))
-			.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
-	};
+	const getCommands = (): AppCommandInfo[] => listAppCommands(plugin.app);
 
-	const executeCommand = async (commandId: string): Promise<void> => {
-		const commands = (plugin.app as unknown as { commands?: CommandsInternal }).commands;
-		if (!commands?.executeCommandById) {
-			new Notice(tr('无法执行命令：当前 Obsidian 版本不支持', 'Unable to execute command in this Obsidian version'));
-			return;
-		}
-		// 与 ribbon-manager 同款守卫：executeCommandById 对「命令不存在」与
-		// 「回调抛错」都返回 false，只看返回值会把两者混为一谈；先用 findCommand
-		// 判定存在性，命令缺失时明确提示（否则就是永久静默失效）。
-		if (typeof commands.findCommand === 'function' && !commands.findCommand(commandId)) {
-			console.error('MDRazor: command not found', commandId);
-			new Notice(
-				tr('命令不存在（可能来自已改名或卸载的插件）：', 'Command not found (renamed or removed plugin?): ') +
-					commandId,
-			);
-			return;
-		}
-		try {
-			const executed = await commands.executeCommandById(commandId);
-			if (executed === false) {
-				console.error('MDRazor: command failed to run', commandId);
-				new Notice(tr('执行命令失败', 'Failed to execute command'));
-			}
-		} catch (e) {
-			console.error('MDRazor: failed to execute command', commandId, e);
-			new Notice(tr('执行命令失败', 'Failed to execute command'));
-		}
-	};
+	const executeCommand = (commandId: string): Promise<void> => runCommand(plugin.app, commandId);
 
 	/* ---------------- 状态栏专用 ---------------- */
 

@@ -184,6 +184,14 @@ export interface MDRazorSettings {
 	customContextMenuCommands: CustomRibbonCommand[];
 	hiddenContextMenuCommands: Record<string, boolean>;
 	contextMenuCommandOrder: string[];
+
+	// ── 文件列表顶部工具栏自定义命令 / 隐藏命令 ──
+	/** 注入到文件列表（File Explorer）顶部按钮栏的自定义命令（数组顺序即按钮顺序） */
+	customFileExplorerCommands: CustomRibbonCommand[];
+	/** 文件列表按钮栏中各条目的隐藏状态，key 见 file-explorer-buttons 的 key 规则 */
+	hiddenFileExplorerCommands: Record<string, boolean>;
+	/** 文件列表按钮栏中各条目的展示顺序（key 列表；自定义键为 navcustom:<id>，其他为 nav:<icon>:<name>） */
+	fileExplorerCommandOrder: string[];
 }
 
 /**
@@ -349,6 +357,9 @@ export const DEFAULT_SETTINGS: MDRazorSettings = {
 	customContextMenuCommands: [],
 	hiddenContextMenuCommands: {},
 	contextMenuCommandOrder: [],
+	customFileExplorerCommands: [],
+	hiddenFileExplorerCommands: {},
+	fileExplorerCommandOrder: [],
 
 	lastSeenVersion: '',
 };

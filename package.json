@@ -1,6 +1,6 @@
 {
 	"name": "obsidian-mdrazor",
-	"version": "2.8.7",
+	"version": "2.8.8",
 	"description": "MDRazor - An Obsidian plugin for enhanced markdown editing",
 	"main": "main.js",
 	"type": "module",
@@ -22,6 +22,7 @@
 		"verify:ribbon": "node scripts/verify-ribbon-lifecycle.mjs",
 		"verify:vertical-tabs": "node scripts/verify-vertical-tabs.mjs",
 		"verify:focus-scroll": "node scripts/verify-focus-scroll.mjs",
+		"verify:explorer-buttons": "node scripts/verify-explorer-buttons.mjs",
 		"release": "node scripts/release-rest.mjs",
 		"release:py": "python scripts/release-rest.py"
 	},

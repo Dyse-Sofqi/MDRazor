@@ -1,5 +1,20 @@
 ### 版本历史
 
+**2.8.8** (2026-12-13) — 文件列表顶部那一排按钮也能放自定义命令了（issue #30）：把左功能区已有的「命令 + 图标 + 显隐 / 排序」顺带扩展到 File Explorer 的「新建笔记 / 新建文件夹 / 排序」所在按钮栏，常见的「隐藏文件夹」「切换工作区」不必再为这一个位置多装一个 Commander
+
+**新增**
+
+- **文件列表顶部工具栏自定义命令** — 设置面板新增「文件列表」标签页：**添加命令**走与左功能区同一个三步向导（选命令 → 确认名称 → 选 Lucide 图标，支持筛选），按钮追加在文件列表顶部按钮栏原生按钮的最右侧；**隐藏命令**列出这一排的全部条目（自定义 + 原生），eye / eye-off 切换隐藏、拖拽排序，重启与按钮栏重建后自动恢复。悬停提示取自定义名称，点击执行对应命令。适合「隐藏文件夹」「工作区管理」这类与文件管理强相关的命令 —— 放在文件列表抬头比放在最左侧功能区更顺手。
+- **原生按钮也能隐藏 / 排序** — 新建笔记、新建文件夹、排序这些原生按钮与自定义命令进同一份列表：隐藏走 `.mdrazor-hidden` 类（不写内联样式），排序结果持久化，未记录的新按钮（核心升级新增的）自动留在末尾。
+- **设置面板由「八大模块」扩为九大** — 新标签页排在「左功能区」之后，命令面板类的四处（左功能区 / 文件列表 / 状态栏 / 右键菜单）相邻，找起来一致。
+
+**实现**
+
+- 新增 `controller/file-explorer-buttons/file-explorer-buttons.ts`：按 `workspace.getLeavesOfType("file-explorer")` 逐叶子注入（含 popout 窗口），每个 `.nav-header > .nav-buttons-container` 各一份，按钮用 `clickable-icon nav-action-button`（与核心同标签同 class，尺寸 / 底色与邻位按钮一致），带 `role=button` / `tabindex=0` 与 Enter / Space 激活。注入是**核对后用**的幂等同步：容器内自定义按钮的序列与设置一致就零 DOM 操作 —— `layout-change` 在开关标签页、切换活动叶子时也会触发，若无条件拆了重挂，整排按钮连同下方文件列表会跟着跳。同步时机为 `layout-change` + `onLayoutReady` + 1s 兜底；容器被核心重建则整排补注入；卸载时 `destroy()` 摘掉按钮并撤销全部隐藏类。
+- 新增 `controller/shared/execute-command.ts`：把 `app.commands` 的读取与命令执行（先用 `findCommand` 判存在，区分「命令不存在」与「执行失败」两种提示）从功能区 / 状态栏 / 右键菜单的三份重复实现里抽出来共用，三处行为不变。
+- 设置新增 `customFileExplorerCommands` / `hiddenFileExplorerCommands` / `fileExplorerCommandOrder`；`CommandSurface` 联合类型加 `fileExplorer`（`registerCommandSurfaceManager` 只接原生两处），设置界面与三步向导直接复用 `renderCommandSurfaceSettings` 与 `openRibbonCommandWizard`，没有新增独立的 UI 代码路径。
+- 新增 `npm run verify:explorer-buttons`（`scripts/verify-explorer-buttons.mjs`，10 组 42 项断言）：文件列表未打开时不抛错、注入位置与类名、`layout-change` 后按钮对象恒等（证明没有摘除重插）、隐藏自定义命令仍留在列表、隐藏原生按钮不误伤自定义、拖拽排序落盘后稳定、多视图（popout）各项不重复、按钮栏被核心重建后补注入、命令改名 / 卸载后给出「命令不存在」提示、卸载时清理干净。
+
 **2.8.7** (2026-12-07) — 文件列表重新显示「已打开标签页」的关闭符号（2.8.2 改为独立视图时随之消失，现以独立设置项恢复），并修掉符号注入时的列表跳动与右侧贴边；垂直标签页需要滚动时不再显示滚动条
 
 **新增**

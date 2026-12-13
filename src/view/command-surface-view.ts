@@ -46,7 +46,9 @@ export function renderCommandSurfaceSettings(
 }
 
 function getManager(plugin: MDRazorPlugin, surface: CommandSurface): SurfaceCommandManager {
-	return surface === 'statusBar' ? plugin.statusBarCommandManager : plugin.contextMenuCommandManager;
+	if (surface === 'statusBar') return plugin.statusBarCommandManager;
+	if (surface === 'contextMenu') return plugin.contextMenuCommandManager;
+	return plugin.fileExplorerCommandManager;
 }
 
 function createCollapsibleSection(

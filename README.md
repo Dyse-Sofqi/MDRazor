@@ -18,9 +18,9 @@
 
 MDRazor 是一款 Obsidian 插件，专注于提升 Markdown 编辑体验 —— 像剃刀一样，把书写过程中多余的部分精准削掉：标记符号该藏的藏、列表该整齐的整齐、点击该落在哪行就落在哪行。
 
-目前提供**通用**、**隐藏样式**、**列表增强**、**标签页**、**状态栏**、**左功能区**、**右键菜单**和**懒加载**八大功能模块，每项均可在设置面板独立开关，更多功能正在开发中。插件完全本地运行、不联网：设置与光标/滚轴位置数据存放在 Obsidian 配置目录，并在插件目录保留只读镜像兜底，主文件丢失或损坏时可自动恢复。
+目前提供**通用**、**隐藏样式**、**列表增强**、**标签页**、**左功能区**、**文件列表**、**状态栏**、**右键菜单**和**懒加载**九大功能模块，每项均可在设置面板独立开关，更多功能正在开发中。插件完全本地运行、不联网：设置与光标/滚轴位置数据存放在 Obsidian 配置目录，并在插件目录保留只读镜像兜底，主文件丢失或损坏时可自动恢复。
 
-MDRazor is an Obsidian plugin dedicated to honing your Markdown editing experience — like a razor, shaving off whatever gets in the way: formatting marks that should stay hidden, lists that should line up, clicks that should land on the line you aimed at. It ships **eight feature modules** — **General**, **Hidden Styling**, **List Enhancement**, **Tabs**, **Status Bar**, **Left Ribbon**, **Context Menu** and **Lazy Loading** — each independently toggleable in the settings panel, with more features under development. Everything runs locally with no network access: settings and cursor/scroll data live in the Obsidian config directory, with read-only mirrors kept in the plugin folder that restore the main files automatically if they are lost or corrupted.
+MDRazor is an Obsidian plugin dedicated to honing your Markdown editing experience — like a razor, shaving off whatever gets in the way: formatting marks that should stay hidden, lists that should line up, clicks that should land on the line you aimed at. It ships **nine feature modules** — **General**, **Hidden Styling**, **List Enhancement**, **Tabs**, **Left Ribbon**, **File Explorer**, **Status Bar**, **Context Menu** and **Lazy Loading** — each independently toggleable in the settings panel, with more features under development. Everything runs locally with no network access: settings and cursor/scroll data live in the Obsidian config directory, with read-only mirrors kept in the plugin folder that restore the main files automatically if they are lost or corrupted.
 
 ### 关键词 / Keywords
 
@@ -29,7 +29,7 @@ MDRazor is an Obsidian plugin dedicated to honing your Markdown editing experien
 - **编辑体验** — 隐藏格式标记 · 空格可视化 · 符号边界提示（框内 `|` 与光标对齐 · 夜间模式弹框可见）· 鼠标/滚轮移动时行高亮 · 当前行高亮 · 打字机模式 · 点击同步（点击/拖拽选错行根治，含 mouseup 最终纠错）· callout 之后行点击/拖拽错位根治（块 widget 行盒空隙并入测量）· 编辑器测量守护（行高表陈旧点击偏移根治）· Callout 增强（单击保持渲染 · 标题单击折叠/展开 · 就地编辑面板 · 触屏编辑按钮 · 取消/丢弃 · 正文自适应增高 · 候选下拉）· 行内代码双击复制 · 行内代码光标可见性保护（空代码对输入不再倒序/跑出标记） · 首行缩进（排除非正文块 · 跟随「严格换行」· 预览与阅读双端）· 光标与滚轴位置持久化
 - **列表与结构** — 列表一体化（列一体化 / 勾选框一体化 / ← 选中勾选框字符 / 退格提升层级）· 回车软换行（任意单字符勾选框继承）· 选项聚焦 · 折叠同级列表/标题 · 活动行列表符号折叠 · 折叠项方向键穿越 · 目录聚焦 · 目录文件计数 · 批量删除空行（Markdown 感知）
 - **标签页与导航** — 默认在新标签页打开 · 内链/书签新标签页 · 文件列表关闭符号（已打开标签页的文件行可直接 × 关闭） · 垂直标签页（标签组 · 拖拽排序 · 含插件/自定义视图标签） · 自动保存工作区 · 侧边栏宽度等比缩放（拖拽记比例 · 随窗口等比 · 折叠不干预）
-- **命令与外观** — 自定义命令 · 隐藏命令 · 状态栏命令 · 右键菜单命令 · 图标选择 · 拖拽排序 · 左功能区管理 · 自动清理失联图片
+- **命令与外观** — 自定义命令 · 隐藏命令 · 状态栏命令 · 右键菜单命令 · 文件列表工具栏命令 · 图标选择 · 拖拽排序 · 左功能区管理 · 自动清理失联图片
 - **数据与性能** — 懒加载 · 配置休眠（停用不丢延迟）· 启动耗时统计 · 全局加载队列 · 数据镜像兜底 · 中英文 i18n
 
 **English**
@@ -37,13 +37,13 @@ MDRazor is an Obsidian plugin dedicated to honing your Markdown editing experien
 - **Editing experience** — Hidden formatting marks · Whitespace visualization · Symbol boundary hint (tooltip `|` aligned with the caret · visible in dark mode) · Mouse/wheel line highlight · Current line highlight · Typewriter mode · Click sync (click/drag misplacement cure, incl. mouseup final correction) · Callout-following-row offset cure (block-widget line-box gap folded into measurement) · Measure guard (stale height-map click-offset cure) · Callout enhancement (single-click keeps rendering · title-click fold/expand · in-place editor · touch edit button · cancel/discard · auto-growing body · suggestion dropdown) · Inline code double-click copy · Inline-code caret visibility guard (typing in an empty pair never comes out reversed or outside the marks) · First-line indent (non-body blocks excluded · follows "Strict line breaks" · Live Preview + Reading view) · Cursor & scroll position persistence
 - **Lists & structure** — List integration (list marks / checkboxes / ← selects checkbox character / backspace level promotion) · Enter soft break (any single-character checkbox inheritance) · Focus list item · Fold sibling lists/headings · Fold via list bullet on the active line · Arrow-key traversal of folded items · Folder focus · Folder file count · Markdown-aware empty-line cleanup
 - **Tabs & navigation** — Open in new tab by default · Wikilinks and bookmarks in new tabs · Vertical tabs (tab groups · drag to reorder · plugin & custom views included) · Workspace autosave · Proportional sidebar width scaling (ratio recorded on drag · scales with the window · collapsed sidebars untouched)
-- **Commands & appearance** — Custom commands · Hidden commands · Status-bar commands · Context-menu commands · Icon picker · Drag-and-drop ordering · Left-ribbon management · Orphan image cleanup
+- **Commands & appearance** — Custom commands · Hidden commands · Status-bar commands · Context-menu commands · File-explorer toolbar commands · Icon picker · Drag-and-drop ordering · Left-ribbon management · Orphan image cleanup
 - **Data & performance** — Lazy loading · Dormant configs (delays survive disabling) · Startup timing stats · Global load queue · Data mirror fallback · English/Chinese i18n
 
 
 ### 功能
 
-功能按设置面板的八大区域组织，每项均可在设置面板中独立开关。
+功能按设置面板的九大区域组织，每项均可在设置面板中独立开关。
 
 ---
 
@@ -109,6 +109,14 @@ MDRazor is an Obsidian plugin dedicated to honing your Markdown editing experien
 - **自定义命令** — 在左功能区设置页可把 Obsidian 原生命令或插件命令添加为功能区图标：从命令列表选择 → 确认名称 → 选择 Lucide 图标（支持筛选）。列表项可删除、拖拽排序，顺序双向同步到左侧功能区。
 - **隐藏命令** — 自动统计功能区现有命令（自定义 / 插件注册 / Obsidian 原生），以 eye / eye-off 按钮切换隐藏与显示；可拖拽排序并持久化，重启或功能区 DOM 重建后自动恢复。
 
+---
+
+#### 📌 文件列表
+
+文件列表（左侧 File Explorer）顶部按钮栏的命令管理，开关与联动同「左功能区」，但作用位置就在「新建笔记 / 新建文件夹 / 排序」那一排：
+
+- **顶部按钮栏自定义命令（issue #30）** — 把 Obsidian 原生命令或插件命令加为文件列表顶部的图标按钮，追加在原生按钮的最右侧。三步向导与左功能区同款（选命令 → 确认名称 → 选 Lucide 图标，支持筛选），列表项可删除、拖拽排序，顺序双向同步到按钮栏。适合「隐藏文件夹」「工作区管理」这类与文件管理强相关的命令 —— 放在文件树抬头比放在最左侧功能区更顺手，也就不必为这一个位置单独装 Commander 之类的插件。
+- **原生按钮的显隐与排序** — 「隐藏命令」自动统计这一排的全部条目（自定义 / 原生），eye / eye-off 切换隐藏与显示、拖拽排序并持久化；重启、切换工作区、核心重建按钮栏后自动恢复。隐藏走 `.mdrazor-hidden` 类（不写内联样式）；点击自定义按钮执行对应命令，命令被改名或插件被卸载时明确提示「命令不存在」而不是静默失效。
 
 ---
 
@@ -219,9 +227,10 @@ MDRazor is an Obsidian plugin dedicated to honing your Markdown editing experien
 - **标签页** — 10 个开关 + 1 个滑块：默认新标签页打开、文件列表显示关闭按钮、垂直标签页、启动时自动打开侧边栏标签页、隐藏顶栏标签页、新标签页打开双链、新标签页打开书签、打字机模式（含死区外的不透明度、允许文档头部留存空白区域、死区下沿跳转上沿）
 - **状态栏** — 4 个开关：工作区切换、自动更新工作区布局、侧边栏伸缩按钮、隐藏样式启闭按钮
 - **左功能区** — 1 个开关：清理失联图片（启用后 ribbon 显示垃圾桶图标，扫描未引用图片）
+- **文件列表** — 0 个开关（纯命令管理）：文件列表顶部按钮栏的自定义命令 / 隐藏命令（含原生按钮的显隐与拖拽排序）
 - **右键菜单** — 3 个开关：展开/折叠同级列表或标题、批量删除空行、开启/关闭首行缩进（在编辑器右键菜单中添加同名菜单项；命令始终注册不受开关影响）
 - **懒加载** — 1 个总开关 + 每插件延迟设置：启用懒加载、立即检查弹窗、社区插件延迟列表（逐插件延迟秒数；插件启停交给第三方插件设置管理，停用插件延迟配置休眠保留，重新启用自动恢复）
-- **标签页切换** — 上述八大模块以标签页形式展示，避免设置列表过长；激活标签页在插件生命周期内记忆
+- **标签页切换** — 上述九大模块以标签页形式展示，避免设置列表过长；激活标签页在插件生命周期内记忆
 
 ---
 
@@ -256,13 +265,13 @@ MDRazor 的两份数据文件保存在 Obsidian 配置目录（默认 `.obsidian
 
 ### Introduction
 
-MDRazor is an Obsidian plugin focused on polishing the Markdown editing experience — like a razor, shaving off whatever gets in the way: formatting marks that should stay hidden, lists that should line up, clicks that should land on the line you aimed at. It ships **eight feature modules** — **General**, **Hidden Styling**, **List Enhancement**, **Tabs**, **Status Bar**, **Left Ribbon**, **Context Menu** and **Lazy Loading** — each independently toggleable in the settings panel. More features are under development. Everything runs locally with no network access; settings and cursor/scroll data live in the Obsidian config directory with read-only mirrors in the plugin folder as a fallback.
+MDRazor is an Obsidian plugin focused on polishing the Markdown editing experience — like a razor, shaving off whatever gets in the way: formatting marks that should stay hidden, lists that should line up, clicks that should land on the line you aimed at. It ships **nine feature modules** — **General**, **Hidden Styling**, **List Enhancement**, **Tabs**, **Left Ribbon**, **File Explorer**, **Status Bar**, **Context Menu** and **Lazy Loading** — each independently toggleable in the settings panel. More features are under development. Everything runs locally with no network access; settings and cursor/scroll data live in the Obsidian config directory with read-only mirrors in the plugin folder as a fallback.
 
 Full release history: [CHANGELOG](https://github.com/Dyse-Sofqi/MDRazor/blob/main/CHANGELOG.en.md). After updating, the changelog for the new version pops up automatically on first launch.
 
 ### Features
 
-Features are organized into the eight settings-panel areas; every item has its own toggle.
+Features are organized into the nine settings-panel areas; every item has its own toggle.
 
 #### 🧰 General
 
@@ -292,6 +301,13 @@ Hide Markdown mark symbols: marks stay invisible by default — including while 
 - **Orphan image cleanup** — a trash ribbon button scans all Markdown notes, extracts four image reference syntaxes (`![[path]]`, `[[path]]`, `![](path)`, `<img src>`) and lists images never referenced (jpg/jpeg/png/gif/svg) in a multi-select confirm dialog (checkboxes, paths, status, thumbnails; all selected by default) before moving them to the system trash. Unchecked images are whitelisted and pinned to the bottom next time.
 - **Custom commands** — pin any Obsidian/plugin command as a ribbon icon (pick command → confirm name → choose a Lucide icon with filtering); delete and drag-reorder, order synced both ways.
 - **Hidden commands** — auto-detects existing ribbon commands (custom / plugin / native), toggles them with eye / eye-off; drag-reorder persists across restarts and ribbon DOM rebuilds.
+
+#### 📌 File Explorer
+
+Command management for the file explorer (left sidebar) toolbar row — same toggles and behaviour as the left ribbon, but located right on the "New note / New folder / Sort" row:
+
+- **Custom commands in the toolbar (issue #30)** — add native Obsidian or plugin commands as icon buttons at the right end of the file explorer toolbar. The three-step wizard is shared with the left ribbon (pick a command → confirm the name → choose a Lucide icon, with filtering); rows can be deleted and drag-reordered, order synced both ways to the toolbar. Ideal for file-management commands (hide folders, workspace switching) that belong next to the file tree rather than the far-left ribbon — no Commander-style plugin needed for that one spot.
+- **Hiding and reordering native buttons** — "Hidden Commands" auto-detects every entry of that row (custom / native), toggles visibility with eye / eye-off and persists drag-ordering, restored after restarts, workspace switches and core toolbar rebuilds. Hiding uses the `.mdrazor-hidden` class (never inline styles); custom buttons run their command on click, and a renamed / uninstalled command shows an explicit "command not found" notice instead of failing silently.
 
 #### 📝 List Enhancement
 
@@ -341,7 +357,7 @@ Hide Markdown mark symbols: marks stay invisible by default — including while 
 
 ### Settings
 
-Configure in Obsidian → Settings → Community plugins → MDRazor. The eight modules appear as tabs (active tab remembered for the plugin's lifetime): General (4 toggles + 2 sliders), Hidden Styling (14), List Enhancement (13 toggles + 1 slider), Tabs (9 toggles + 1 slider), Status Bar (4), Left Ribbon (1), Context Menu (3), Lazy Loading (1 master + per-plugin delays).
+Configure in Obsidian → Settings → Community plugins → MDRazor. The nine modules appear as tabs (active tab remembered for the plugin's lifetime): General (4 toggles + 2 sliders), Hidden Styling (14), List Enhancement (13 toggles + 1 slider), Tabs (10 toggles + 1 slider), Left Ribbon (1), File Explorer (0 toggles — command management only), Status Bar (4), Context Menu (3), Lazy Loading (1 master + per-plugin delays).
 
 ### Data storage
 

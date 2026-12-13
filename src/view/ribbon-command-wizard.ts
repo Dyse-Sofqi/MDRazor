@@ -676,13 +676,7 @@ class RibbonCommandWizardModal extends Modal {
 	}
 
 	private renderCommandStep(): void {
-		const isStatus = this.target === 'statusBar';
-		const isContext = this.target === 'contextMenu';
-		const title = isStatus
-			? tr('选择要添加到状态栏的命令', 'Choose a command to add to the status bar')
-			: isContext
-				? tr('选择要添加到右键菜单的命令', 'Choose a command to add to the context menu')
-				: tr('选择要添加到功能区的命令', 'Choose a command to add to the left ribbon');
+		const title = this.surfaceTitle();
 		this.contentEl.createEl('h3', { text: title });
 		this.contentEl.createEl('p', {
 			text: tr(
@@ -703,6 +697,15 @@ class RibbonCommandWizardModal extends Modal {
 
 		const listEl = this.contentEl.createDiv({ cls: 'mdrazor-command-picker-list' });
 		this.renderCommandList(listEl);
+	}
+
+	/** 第一步标题：按目标位置区分文案 */
+	private surfaceTitle(): string {
+		if (this.target === 'statusBar') return tr('选择要添加到状态栏的命令', 'Choose a command to add to the status bar');
+		if (this.target === 'contextMenu') return tr('选择要添加到右键菜单的命令', 'Choose a command to add to the context menu');
+		if (this.target === 'fileExplorer')
+			return tr('选择要添加到文件列表工具栏的命令', 'Choose a command to add to the file explorer toolbar');
+		return tr('选择要添加到功能区的命令', 'Choose a command to add to the left ribbon');
 	}
 
 	private renderCommandList(listEl: HTMLElement): void {
@@ -736,13 +739,16 @@ class RibbonCommandWizardModal extends Modal {
 		const cmd = this.selected;
 		if (!cmd) return;
 
-		const isStatus = this.target === 'statusBar';
-		const isContext = this.target === 'contextMenu';
-		const nameHint = isStatus
+		const nameHint = this.target === 'statusBar'
 			? tr('请输入在状态栏中显示的名称。', 'Enter the name shown in the status bar.')
-			: isContext
+			: this.target === 'contextMenu'
 				? tr('请输入在右键菜单中显示的名称。', 'Enter the name shown in the context menu.')
-				: tr('请输入在功能区中显示的名称。', 'Enter the name shown in the left ribbon.');
+				: this.target === 'fileExplorer'
+					? tr(
+							'请输入该按钮的提示名称（鼠标悬停时显示）。',
+							'Enter the tooltip name shown when hovering the button.',
+						)
+					: tr('请输入在功能区中显示的名称。', 'Enter the name shown in the left ribbon.');
 		this.contentEl.createEl('h3', { text: tr('命名自定义命令', 'Name the custom command') });
 		this.contentEl.createEl('p', {
 			text: nameHint,
@@ -833,6 +839,8 @@ class RibbonCommandWizardModal extends Modal {
 			await this.plugin.statusBarCommandManager.addCustom(entry);
 		} else if (this.target === 'contextMenu') {
 			await this.plugin.contextMenuCommandManager.addCustom(entry);
+		} else if (this.target === 'fileExplorer') {
+			await this.plugin.fileExplorerCommandManager.addCustom(entry);
 		} else {
 			await this.plugin.ribbonManager.addCustom(entry);
 		}
